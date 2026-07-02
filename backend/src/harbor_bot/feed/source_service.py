@@ -239,19 +239,28 @@ class CandleSourceService:
                 for fetch in plan.fetches:
                     self._backfill_status["status"] = "running"
                     self._backfill_status["current_instrument"] = fetch.instrument
-                    imported = await self.historical_ingestor(
-                        client=client,
-                        engine=self.engine,
-                        instrument=fetch.instrument,
-                        from_time=fetch.from_time,
-                        to_time=fetch.to_time,
-                        page_size=self.settings.oanda_historical_candle_page_size,
-                        request_interval_seconds=(
-                            self.settings.oanda_historical_request_interval_seconds
-                        ),
-                        include_first=fetch.include_first,
-                        replace_existing=False,
-                    )
+                    # A symbol the account cannot fetch (e.g. a risk-proxy CFD
+                    # that is not enabled) is recorded and skipped so the rest
+                    # of the plan still completes.
+                    try:
+                        imported = await self.historical_ingestor(
+                            client=client,
+                            engine=self.engine,
+                            instrument=fetch.instrument,
+                            from_time=fetch.from_time,
+                            to_time=fetch.to_time,
+                            page_size=self.settings.oanda_historical_candle_page_size,
+                            request_interval_seconds=(
+                                self.settings.oanda_historical_request_interval_seconds
+                            ),
+                            include_first=fetch.include_first,
+                            replace_existing=False,
+                        )
+                    except OandaApiError as exc:
+                        self._backfill_status.setdefault("instrument_errors", []).append(
+                            {"instrument": fetch.instrument, "error": str(exc)}
+                        )
+                        continue
                     mark_fetch_completed(self._backfill_status, fetch, imported=imported)
             self._backfill_status["status"] = "completed"
             self._backfill_status["current_instrument"] = None
@@ -269,6 +278,7 @@ def _report_jsonable(report: SyncReport) -> dict[str, Any]:
         "candle_count": report.candle_count,
         "from": _iso_or_none(report.coverage_from),
         "to": _iso_or_none(report.coverage_to),
+        "error": report.error,
     }
 
 
@@ -317,7 +327,7 @@ def _payload_instruments(payload: Mapping[str, Any], settings: Settings) -> tupl
 
     raw_instrument = payload.get("instrument")
     if raw_instrument in (None, "", "research_universe"):
-        return _research_instruments(settings)
+        return _import_instruments(settings)
     return (str(raw_instrument).strip().upper(),)
 
 

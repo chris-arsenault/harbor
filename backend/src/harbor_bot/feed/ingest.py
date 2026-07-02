@@ -13,8 +13,8 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harbor_bot.feed.historical import ingest_historical_candles
-from harbor_bot.instruments import RESEARCH_INSTRUMENTS
-from harbor_bot.oanda.client import OandaClient
+from harbor_bot.instruments import RESEARCH_INSTRUMENTS, RISK_PROXY_INSTRUMENTS
+from harbor_bot.oanda.client import OandaApiError, OandaClient
 from harbor_bot.persistence.market_repository import (
     get_bid_ask_candle_count,
     get_candle_coverage,
@@ -42,6 +42,7 @@ class SyncReport:
     candle_count: int
     coverage_from: datetime | None
     coverage_to: datetime | None
+    error: str | None = None
 
 
 def _minutes(start: datetime, end: datetime) -> int:
@@ -153,7 +154,15 @@ async def sync_universe(
     if days <= 0:
         msg = "days must be positive"
         raise ValueError(msg)
-    resolved = instruments or settings.research_instruments or RESEARCH_INSTRUMENTS
+    # The default sync universe is research FX plus the H108 risk proxies.
+    resolved = instruments or tuple(
+        dict.fromkeys(
+            (
+                *(settings.research_instruments or RESEARCH_INSTRUMENTS),
+                *RISK_PROXY_INSTRUMENTS,
+            )
+        )
+    )
     moment = now or datetime.now(UTC)
     target_start = moment - timedelta(days=days)
 
@@ -168,17 +177,34 @@ async def sync_universe(
     reports: list[SyncReport] = []
     async with client_factory(settings) as client:  # type: ignore[attr-defined]
         for instrument in resolved:
-            reports.append(
-                await sync_instrument(
-                    client=client,
-                    engine=engine,
-                    instrument=instrument,
-                    target_start=target_start,
-                    now=moment,
-                    page_size=settings.oanda_historical_candle_page_size,
-                    request_interval_seconds=settings.oanda_historical_request_interval_seconds,
-                    coverage_provider=coverage_provider,
-                    repair=repair,
+            # One unsupported symbol (e.g. an account without a risk-proxy CFD
+            # enabled) must not abort the rest of the universe sync.
+            try:
+                reports.append(
+                    await sync_instrument(
+                        client=client,
+                        engine=engine,
+                        instrument=instrument,
+                        target_start=target_start,
+                        now=moment,
+                        page_size=settings.oanda_historical_candle_page_size,
+                        request_interval_seconds=(
+                            settings.oanda_historical_request_interval_seconds
+                        ),
+                        coverage_provider=coverage_provider,
+                        repair=repair,
+                    )
                 )
-            )
+            except OandaApiError as exc:
+                coverage = await coverage_provider(instrument)
+                reports.append(
+                    SyncReport(
+                        instrument=instrument,
+                        imported=0,
+                        candle_count=int(coverage["candle_count"]),
+                        coverage_from=coverage["from"],
+                        coverage_to=coverage["to"],
+                        error=str(exc),
+                    )
+                )
     return reports
