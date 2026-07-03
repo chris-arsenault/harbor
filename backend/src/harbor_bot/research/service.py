@@ -5,6 +5,7 @@ backtester's candle window selection and range reader so the study runs over the
 same data the backtester does. Per-instrument: the caller selects the instrument.
 """
 
+import asyncio
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -52,12 +53,16 @@ from harbor_bot.strategy.models import strategy_config_from_defaults
 DEFAULT_RESEARCH_WINDOW_DAYS = 90
 
 
-@dataclass(frozen=True)
+@dataclass
 class ResearchService:
     persistence_engine: AsyncEngine | None = None
     candle_reader: Any = None
     window_selector: Any = None
     daily_reader: Any = None
+
+    def __post_init__(self) -> None:
+        self._pooled_task: asyncio.Task[None] | None = None
+        self._pooled_status: dict[str, Any] = _idle_pooled_status()
 
     async def direction_scan(
         self,
@@ -336,6 +341,71 @@ class ResearchService:
             },
         }
 
+    async def start_pooled_edge_scan(
+        self,
+        *,
+        instruments: tuple[str, ...] | None = None,
+        horizons: tuple[int, ...] = (15, 30, 60, 120),
+        algorithm_ids: tuple[str, ...] | None = None,
+        window_days: int = DEFAULT_RESEARCH_WINDOW_DAYS,
+    ) -> dict[str, Any]:
+        """Start the pooled scan as a background job and return its status.
+
+        The scan loads full M1 history for the whole research universe
+        (millions of rows at 730-day windows), which takes minutes — far past
+        any HTTP proxy timeout. Callers poll ``pooled_edge_scan_status`` for
+        the result, mirroring the candle-backfill job pattern.
+        """
+        if self._pooled_task is not None and not self._pooled_task.done():
+            return await self.pooled_edge_scan_status()
+        self._pooled_status = {
+            "status": "running",
+            "started_at": datetime.now(UTC).isoformat(),
+            "finished_at": None,
+            "current_instrument": None,
+            "error": None,
+            "params": {
+                "instruments": list(instruments or RESEARCH_INSTRUMENTS),
+                "horizons": list(horizons),
+                "algorithms": list(algorithm_ids or ("generic_sweep_reversal",)),
+                "window_days": window_days,
+            },
+            "result": None,
+        }
+        self._pooled_task = asyncio.create_task(
+            self._run_pooled_edge_scan_job(
+                instruments=instruments,
+                horizons=horizons,
+                algorithm_ids=algorithm_ids,
+                window_days=window_days,
+            )
+        )
+        return await self.pooled_edge_scan_status()
+
+    async def pooled_edge_scan_status(self) -> dict[str, Any]:
+        return dict(self._pooled_status)
+
+    async def _run_pooled_edge_scan_job(self, **kwargs: Any) -> None:
+        try:
+            result = await self.pooled_edge_scan(**kwargs)
+            self._pooled_status.update(
+                {
+                    "status": "completed",
+                    "current_instrument": None,
+                    "finished_at": datetime.now(UTC).isoformat(),
+                    "result": result,
+                }
+            )
+        except Exception as exc:  # noqa: BLE001 - job boundary reports any failure
+            self._pooled_status.update(
+                {
+                    "status": "failed",
+                    "current_instrument": None,
+                    "finished_at": datetime.now(UTC).isoformat(),
+                    "error": str(exc),
+                }
+            )
+
     async def pooled_edge_scan(
         self,
         *,
@@ -358,6 +428,7 @@ class ResearchService:
         warnings: list[dict[str, Any]] = []
 
         for instrument in resolved:
+            self._pooled_status["current_instrument"] = instrument
             window = await selector(
                 self.persistence_engine,
                 instrument=instrument,
@@ -393,7 +464,11 @@ class ResearchService:
             )
             rules_by_instrument[instrument] = default_instrument_rules(instrument)
 
-        rows = run_pooled_edge_scan(
+        self._pooled_status["current_instrument"] = "scanning"
+        # The pure scan is minutes of CPU work; a worker thread keeps the event
+        # loop (live feed, API, websockets) responsive while it runs.
+        rows = await asyncio.to_thread(
+            run_pooled_edge_scan,
             candles_by_instrument,
             configs_by_instrument=configs_by_instrument,
             rules_by_instrument=rules_by_instrument,
@@ -687,6 +762,18 @@ class ResearchService:
         return {
             "algorithms": [algorithm.to_jsonable() for algorithm in available_edge_algorithms()]
         }
+
+
+def _idle_pooled_status() -> dict[str, Any]:
+    return {
+        "status": "idle",
+        "started_at": None,
+        "finished_at": None,
+        "current_instrument": None,
+        "error": None,
+        "params": None,
+        "result": None,
+    }
 
 
 async def read_daily_candle_aggregates(

@@ -154,8 +154,29 @@ export interface PooledEdgeScanResult {
   statistical_notes: EdgeStatisticalNotes;
 }
 
-export function fetchPooledEdgeScan(payload: EdgeScanPayload): Promise<PooledEdgeScanResult> {
-  return apiPost<PooledEdgeScanResult>("/api/research/edge/pooled", payload);
+export interface PooledEdgeScanParams {
+  instruments: string[];
+  horizons: number[];
+  algorithms: string[];
+  window_days: number;
+}
+
+export interface PooledEdgeScanStatus {
+  status: "idle" | "running" | "completed" | "failed";
+  started_at: string | null;
+  finished_at: string | null;
+  current_instrument: string | null;
+  error: string | null;
+  params: PooledEdgeScanParams | null;
+  result: PooledEdgeScanResult | null;
+}
+
+export function startPooledEdgeScan(payload: EdgeScanPayload): Promise<PooledEdgeScanStatus> {
+  return apiPost<PooledEdgeScanStatus>("/api/research/edge/pooled", payload);
+}
+
+export function fetchPooledEdgeScanStatus(): Promise<PooledEdgeScanStatus> {
+  return apiGet<PooledEdgeScanStatus>("/api/research/edge/pooled");
 }
 
 export interface BarrierScanRow {

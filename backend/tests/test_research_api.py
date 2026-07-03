@@ -424,6 +424,55 @@ def test_direction_scan_passes_datetime_bounds_to_book_snapshot_query(monkeypatc
     assert result["windows"]
 
 
+def test_pooled_edge_scan_runs_as_background_job_with_polled_status() -> None:
+    # The pooled scan loads minutes of M1 history; the endpoint starts a job
+    # and callers poll for the result instead of holding an HTTP request open.
+    service = ResearchService(candle_reader=_fixture_records, window_selector=_fixed_window)
+
+    async def flow() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+        started = await service.start_pooled_edge_scan(
+            instruments=("EUR_USD",),
+            horizons=(3,),
+            algorithm_ids=("generic_sweep_reversal",),
+            window_days=1,
+        )
+        restarted = await service.start_pooled_edge_scan(instruments=("EUR_USD",))
+        assert service._pooled_task is not None
+        await service._pooled_task
+        return started, restarted, await service.pooled_edge_scan_status()
+
+    started, restarted, final = asyncio.run(flow())
+
+    assert started["status"] == "running"
+    assert started["params"]["instruments"] == ["EUR_USD"]
+    # Starting again while running returns the same job instead of stacking.
+    assert restarted["params"]["horizons"] == [3]
+    assert final["status"] == "completed"
+    assert final["error"] is None
+    assert final["result"]["pooled_instruments"] == ["EUR_USD"]
+    assert final["result"]["results"]
+
+
+def test_pooled_edge_scan_job_reports_failure_in_status() -> None:
+    async def broken_reader(engine: Any, *, instrument: str, start: Any, end: Any) -> list[Any]:
+        msg = "reader exploded"
+        raise RuntimeError(msg)
+
+    service = ResearchService(candle_reader=broken_reader, window_selector=_fixed_window)
+
+    async def flow() -> dict[str, Any]:
+        await service.start_pooled_edge_scan(instruments=("EUR_USD",), window_days=1)
+        assert service._pooled_task is not None
+        await service._pooled_task
+        return await service.pooled_edge_scan_status()
+
+    final = asyncio.run(flow())
+
+    assert final["status"] == "failed"
+    assert "reader exploded" in final["error"]
+    assert final["result"] is None
+
+
 def test_direction_scan_loads_m1_candles_only_for_research_instruments() -> None:
     m1_calls: list[str] = []
     daily_calls: list[str] = []

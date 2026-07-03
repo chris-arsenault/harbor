@@ -1,7 +1,12 @@
 import { useState } from "react";
 
-import { usePooledEdgeScanMutation } from "../../api/hooks";
-import type { EdgeScanPayload, EdgeScanRow, PooledEdgeScanResult } from "../../api/research";
+import { usePooledEdgeScanStatusQuery, useStartPooledEdgeScanMutation } from "../../api/hooks";
+import type {
+  EdgeScanPayload,
+  EdgeScanRow,
+  PooledEdgeScanResult,
+  PooledEdgeScanStatus,
+} from "../../api/research";
 import { fmtNum, fmtPct, valueTone } from "../../ui/format";
 import { EmptyState, Field, Notice, Panel, Tag } from "../../ui/primitives";
 
@@ -205,39 +210,46 @@ function PooledFields({
   );
 }
 
-function PooledResultView({
-  result,
-  error,
-}: {
-  readonly result: PooledEdgeScanResult | null;
-  readonly error: Error | null;
-}) {
+function jobProgressText(status: PooledEdgeScanStatus): string {
+  const stage = status.current_instrument ?? "starting";
+  const since = status.started_at ? ` since ${status.started_at}` : "";
+  return `Scan running (${stage})${since}. The job loads full M1 history for the universe and keeps running server-side; this panel polls until it finishes.`;
+}
+
+function PooledStatusView({ status }: { readonly status: PooledEdgeScanStatus }) {
+  if (status.status === "running") {
+    return <p className="mute">{jobProgressText(status)}</p>;
+  }
+  if (status.status === "failed") {
+    return <Notice tone="error">Pooled scan failed: {status.error ?? "unknown error"}</Notice>;
+  }
+  if (status.result) {
+    return (
+      <>
+        <PooledWarnings result={status.result} />
+        <PooledSummary result={status.result} />
+        <PooledTable result={status.result} />
+      </>
+    );
+  }
   return (
-    <>
-      {error ? <Notice tone="error">{error.message}</Notice> : null}
-      {result ? (
-        <>
-          <PooledWarnings result={result} />
-          <PooledSummary result={result} />
-          <PooledTable result={result} />
-        </>
-      ) : (
-        <p className="mute">
-          Per-instrument scans cannot resolve realistic 1–4 pip effects; pooling ATR-normalized
-          sweep observations across the whole universe multiplies the sample. This is the
-          decision-relevant test for the sweep families.
-        </p>
-      )}
-    </>
+    <p className="mute">
+      Per-instrument scans cannot resolve realistic 1–4 pip effects; pooling ATR-normalized sweep
+      observations across the whole universe multiplies the sample. This is the decision-relevant
+      test for the sweep families. The scan runs as a background job — start it and the result
+      appears here when ready.
+    </p>
   );
 }
 
 export function PooledEdgeScan() {
-  const scan = usePooledEdgeScanMutation();
+  const start = useStartPooledEdgeScanMutation();
+  const status = usePooledEdgeScanStatusQuery();
   const [draft, setDraft] = useState<PooledScanDraft>(DEFAULT_DRAFT);
+  const running = status.data?.status === "running";
 
   function submit() {
-    scan.mutate(buildPayload(draft));
+    start.mutate(buildPayload(draft));
   }
 
   return (
@@ -249,15 +261,16 @@ export function PooledEdgeScan() {
         <button
           type="button"
           className="btn btn--primary"
-          disabled={scan.isPending}
+          disabled={start.isPending || running}
           onClick={submit}
         >
-          {scan.isPending ? "Scanning…" : "Run pooled scan"}
+          {running ? "Scanning…" : "Start pooled scan"}
         </button>
       }
     >
       <PooledFields draft={draft} onChange={setDraft} />
-      <PooledResultView result={scan.data ?? null} error={scan.error ?? null} />
+      {start.error ? <Notice tone="error">{start.error.message}</Notice> : null}
+      {status.data ? <PooledStatusView status={status.data} /> : null}
     </Panel>
   );
 }

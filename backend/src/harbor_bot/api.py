@@ -479,12 +479,18 @@ def create_app(
             if isinstance(raw_algorithms, list)
             else None
         )
-        return await service.pooled_edge_scan(
+        return await service.start_pooled_edge_scan(
             instruments=instruments,
             horizons=horizons,
             algorithm_ids=algorithms,
             window_days=int(payload.get("window_days") or DEFAULT_RESEARCH_WINDOW_DAYS),
         )
+
+    @app.get("/api/research/edge/pooled")
+    async def read_pooled_edge_status(
+        service: ResearchService = RESEARCH_SERVICE_DEPENDENCY,
+    ) -> dict[str, Any]:
+        return await service.pooled_edge_scan_status()
 
     @app.post("/api/research/edge/barriers")
     async def scan_barrier_edge(

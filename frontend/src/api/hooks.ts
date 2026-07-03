@@ -36,8 +36,9 @@ import {
   fetchDirectionScan,
   fetchEdgeScan,
   fetchEdgeStudy,
-  fetchPooledEdgeScan,
+  fetchPooledEdgeScanStatus,
   fetchTriangularCapture,
+  startPooledEdgeScan,
 } from "./research";
 import { createLiveConnection, liveWebSocketUrl } from "./live";
 import type { FlattenResult, OptimizationStartPayload, WebSocketEnvelope } from "./types";
@@ -165,9 +166,21 @@ export function useCaptureScanMutation() {
   });
 }
 
-export function usePooledEdgeScanMutation() {
+export function useStartPooledEdgeScanMutation() {
+  const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: fetchPooledEdgeScan,
+    mutationFn: startPooledEdgeScan,
+    onSuccess: (status) => {
+      queryClient.setQueryData(["pooled-edge-scan-status"], status);
+    },
+  });
+}
+
+export function usePooledEdgeScanStatusQuery() {
+  return useQuery({
+    queryKey: ["pooled-edge-scan-status"],
+    queryFn: fetchPooledEdgeScanStatus,
+    refetchInterval: (query) => (query.state.data?.status === "running" ? 3_000 : false),
   });
 }
 
