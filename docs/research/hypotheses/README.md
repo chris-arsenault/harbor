@@ -22,7 +22,7 @@ an economic claim first, then an edge-search algorithm. Status values are
 | [H105](H105-risk-commodity-conditioning.md) | proposed / external data layer needed | future risk/commodity conditioning | JPY/AUD pairs conditioned on risk and commodity state. |
 | [H106](H106-month-end-fix-flow.md) | active / exploratory | `month_end_fix_probe` | Forced hedge-rebalancing flow around month-end / London fix. |
 | [H107](H107-scheduled-event-surprise.md) | proposed / calendar + surprise data needed | future macro surprise algorithms | Scheduled event drift conditioned on surprise. |
-| [H108](H108-weekend-risk-gap.md) | active / data-gated | `weekend_risk_gap_probe` | Weekend 24/7 risk-asset information gap: reopen gap vs post-reopen drift legs. |
+| [H108](H108-weekend-risk-gap.md) | blocked / external weekend data needed | `weekend_risk_gap_probe` | Weekend risk-asset gap: OANDA CFDs print no weekend candles; needs a spot-exchange source. |
 | [H109](H109-regime-resurrection.md) | active / exploratory | `regime_resurrection_probe` | Regime-conditioned resurrection of dead/inverted signals. |
 | [H110](H110-volatility-target.md) | active / exploratory | `range_forecast_probe` | HAR-style next-day range forecast instead of direction. |
 | [H111](H111-book-conditioned-sweeps.md) | active / awaiting H103 data | `book_conditioner_readiness` | Book state as sweep conditioner: trapped crowd and underwater-long fade. |

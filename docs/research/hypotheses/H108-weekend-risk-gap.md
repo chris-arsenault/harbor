@@ -1,7 +1,18 @@
 # H108 — Weekend risk-asset information gap
 
-- Status: active / data-gated probe implemented
+- Status: blocked / external weekend data source needed
 - Algorithm: `weekend_risk_gap_probe`
+
+## Blocker (2026-07-03)
+
+OANDA's crypto and index CFDs do not print weekend candles: the 2026-07 proxy
+backfill returned almost exactly 5/7 of continuous minutes for BTC_USD/ETH_USD
+— FX market hours. There is no OANDA instrument that trades while FX is closed,
+so the hypothesis cannot be tested from OANDA data alone. Unblocking requires a
+second candle source (e.g. a spot-exchange public API) ingested under a
+distinct instrument symbol. The probe stays implemented and reports
+data-required until then; the imported proxies remain useful for future
+weekday risk-conditioning work (H105).
 
 ## Hypothesis
 
