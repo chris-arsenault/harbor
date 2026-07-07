@@ -1,7 +1,20 @@
 # H115 — Multi-candle sweep reclaim
 
-- Status: active / exploratory algorithm implemented
+- Status: rejected
 - Algorithm: `multi_candle_sweep_reclaim_reversal`
+- Date rejected: 2026-07-03
+
+## Result
+
+The pooled panel scan (8 instruments, ~730 days, 3,600 reclaim events, ~508
+effective trading days, ATR-normalized outcomes, day-clustered errors) found no
+reversal edge at any horizon. Every row leaned *negative* (continuation):
+mean −0.09 to −0.22 ATR, worst t = −2.52 at 30m, hit rates 46.7–50.1%. The
+single-candle H001 population scanned in the same run behaved identically
+(−0.06 to −0.14 ATR, t between −0.40 and −1.83). This is the well-powered test
+the original per-instrument rejections lacked: the sweep→reversal premise is
+dead in both event populations, and the residual continuation lean (~0.1–0.3
+pips at M1-ATR scale) is far below spread.
 
 ## Hypothesis
 

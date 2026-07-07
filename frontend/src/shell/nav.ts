@@ -5,6 +5,7 @@ export type ViewId =
   | "lab"
   | "validation"
   | "operations"
+  | "jobs"
   | "config"
   | "events";
 
@@ -39,6 +40,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "System",
     items: [
       { id: "operations", label: "Operations", glyph: "⚙" },
+      { id: "jobs", label: "Jobs", glyph: "▤" },
       { id: "config", label: "Config", glyph: "⛭" },
       { id: "events", label: "Events", glyph: "❯" },
     ],
@@ -52,6 +54,7 @@ export const VIEW_LABELS: Record<ViewId, string> = {
   lab: "Lab",
   validation: "Validation",
   operations: "Operations",
+  jobs: "Jobs",
   config: "Config",
   events: "Events",
 };

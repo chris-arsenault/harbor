@@ -10,17 +10,18 @@ afterEach(() => {
 });
 
 test("starts the pooled scan job and renders the completed result from status polling", async () => {
-  let statusBody: Record<string, unknown> = idleStatus;
   const posts: string[] = [];
   const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
     const url = requestUrl(input);
     if (url.startsWith("/api/research/edge/pooled")) {
       if (init?.method === "POST") {
         posts.push(typeof init.body === "string" ? init.body : "");
-        statusBody = completedStatus; // job finishes before the next poll
         return Promise.resolve(new Response(JSON.stringify(runningStatus), { status: 200 }));
       }
-      return Promise.resolve(new Response(JSON.stringify(statusBody), { status: 200 }));
+      return Promise.resolve(new Response(JSON.stringify({ jobs: [] }), { status: 200 }));
+    }
+    if (url === "/api/jobs/job-1") {
+      return Promise.resolve(new Response(JSON.stringify(completedStatus), { status: 200 }));
     }
     return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
   });
@@ -41,12 +42,6 @@ test("starts the pooled scan job and renders the completed result from status po
     algorithms: ["generic_sweep_reversal", "multi_candle_sweep_reclaim_reversal"],
     horizons: [15, 30, 60, 120],
   });
-  expect(await screen.findByText(/Scan running \(EUR_USD\)/)).toBeInTheDocument();
-
-  // A later poll returns the completed status with the result payload.
-  const client = lastClient;
-  await client?.refetchQueries({ queryKey: ["pooled-edge-scan-status"] });
-
   expect(await screen.findByText("Generic session sweep reversal")).toBeInTheDocument();
   expect(screen.getByText("60m")).toBeInTheDocument();
   expect(screen.getByText("edge")).toBeInTheDocument();
@@ -54,11 +49,8 @@ test("starts the pooled scan job and renders the completed result from status po
   expect(fetchMock).toHaveBeenCalled();
 });
 
-let lastClient: QueryClient | null = null;
-
 function renderWithClient(ui: React.ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  lastClient = queryClient;
   return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
 }
 
@@ -69,21 +61,22 @@ function requestUrl(input: string | URL | Request): string {
   return input instanceof URL ? input.toString() : input.url;
 }
 
-const idleStatus = {
-  status: "idle",
-  started_at: null,
-  finished_at: null,
-  current_instrument: null,
-  error: null,
-  params: null,
-  result: null,
-};
-
 const runningStatus = {
+  job_id: "job-1",
+  kind: "research.pooled_edge_scan",
   status: "running",
+  priority: 0,
+  dedupe_key: "research.pooled_edge_scan",
   started_at: "2026-07-03T10:00:00+00:00",
   finished_at: null,
-  current_instrument: "EUR_USD",
+  created_at: "2026-07-03T10:00:00+00:00",
+  updated_at: "2026-07-03T10:00:00+00:00",
+  created_by: null,
+  worker_id: "job-worker-0",
+  related_type: null,
+  related_id: null,
+  progress: { stage: "EUR_USD" },
+  resources: { elapsed_ms: 1000, cpu_seconds: 0.5, rss_mb: 128, peak_rss_mb: 140 },
   error: null,
   params: {
     instruments: ["EUR_USD", "GBP_USD"],
@@ -96,9 +89,10 @@ const runningStatus = {
 
 const completedStatus = {
   ...runningStatus,
-  status: "completed",
+  status: "succeeded",
   finished_at: "2026-07-03T10:04:00+00:00",
-  current_instrument: null,
+  updated_at: "2026-07-03T10:04:00+00:00",
+  progress: { stage: "completed" },
   result: {
     instruments: ["EUR_USD", "GBP_USD"],
     pooled_instruments: ["EUR_USD", "GBP_USD"],

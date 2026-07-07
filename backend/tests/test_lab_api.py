@@ -21,7 +21,9 @@ def test_optimize_endpoint_starts_optimizer_through_injected_service() -> None:
     response = client.post("/api/optimize", json={"fixture": "clean_signal_day.json"})
 
     assert response.status_code == 200
-    assert response.json()["study_id"] == 42
+    assert response.json()["kind"] == "optimization.run"
+    assert response.json()["status"] == "succeeded"
+    assert response.json()["result"]["study_id"] == 42
     assert optimizer.started_payloads == [{"fixture": "clean_signal_day.json"}]
 
 
@@ -32,8 +34,10 @@ def test_optimize_preflight_endpoint_reports_study_readiness() -> None:
     response = client.post("/api/optimize/preflight", json={"source": "persisted_candles"})
 
     assert response.status_code == 200
-    assert response.json()["status"] == "ready"
-    assert response.json()["walk_forward"]["window_count"] == 3
+    assert response.json()["kind"] == "optimization.preflight"
+    assert response.json()["status"] == "succeeded"
+    assert response.json()["result"]["status"] == "ready"
+    assert response.json()["result"]["walk_forward"]["window_count"] == 3
     assert optimizer.preflight_payloads == [{"source": "persisted_candles"}]
 
 
@@ -55,17 +59,23 @@ def test_lab_endpoints_read_study_variants_and_paper_only_actions() -> None:
     assert study.json()["candidates"][0]["candidate_rejection_reason"] is None
     assert variants.status_code == 200
     assert variants.json()["variants"][0]["status"] == "paper"
-    assert created.json() == {
+    assert created.json()["kind"] == "variant.create"
+    assert created.json()["status"] == "succeeded"
+    assert created.json()["result"] == {
         "action": "create_paper_variant",
         "variant_id": 7,
         "status": "paper",
     }
-    assert retired.json() == {
+    assert retired.json()["kind"] == "variant.retire"
+    assert retired.json()["status"] == "succeeded"
+    assert retired.json()["result"] == {
         "action": "retire_paper_variant",
         "variant_id": 7,
         "status": "retired",
     }
-    assert promote.json() == {
+    assert promote.json()["kind"] == "variant.promote"
+    assert promote.json()["status"] == "succeeded"
+    assert promote.json()["result"] == {
         "action": "promote_practice_variant",
         "variant_id": 7,
         "status": "promoted",

@@ -25,6 +25,7 @@ import type {
   TradesResponse,
   VariantDetail,
 } from "./types";
+import type { JobStatus } from "./jobs";
 import type { OptimizationPreflightResponse } from "./optimizerTypes";
 import { expireAuthSession, getAccessToken, refreshAccessToken } from "../auth/cognito";
 
@@ -148,8 +149,8 @@ export function fetchCandleSource(
 
 export function importHistoricalCandles(
   payload: CandleImportRequest = {}
-): Promise<CandleImportResult> {
-  return apiPost<CandleImportResult>("/api/candles/import", payload);
+): Promise<JobStatus<CandleImportResult>> {
+  return apiPost<JobStatus<CandleImportResult>>("/api/candles/import", payload);
 }
 
 export function fetchMarkers(params: {
@@ -176,8 +177,10 @@ export function fetchTrades(params: {
   return apiGet<TradesResponse>(withQuery("/api/trades", params));
 }
 
-export function startBacktest(payload: BacktestStartPayload): Promise<BacktestRunDetail> {
-  return apiPost<BacktestRunDetail>("/api/backtests", payload);
+export function startBacktest(
+  payload: BacktestStartPayload
+): Promise<JobStatus<BacktestRunDetail>> {
+  return apiPost<JobStatus<BacktestRunDetail>>("/api/backtests", payload);
 }
 
 export function fetchBacktestRuns(params: { limit?: number } = {}): Promise<BacktestRunsResponse> {
@@ -196,14 +199,14 @@ export function fetchOptimizationStudies(
 
 export function startOptimization(
   payload: OptimizationStartPayload
-): Promise<OptimizationStartResponse> {
-  return apiPost<OptimizationStartResponse>("/api/optimize", payload);
+): Promise<JobStatus<OptimizationStartResponse>> {
+  return apiPost<JobStatus<OptimizationStartResponse>>("/api/optimize", payload);
 }
 
 export function preflightOptimization(
   payload: OptimizationStartPayload
-): Promise<OptimizationPreflightResponse> {
-  return apiPost<OptimizationPreflightResponse>("/api/optimize/preflight", payload);
+): Promise<JobStatus<OptimizationPreflightResponse>> {
+  return apiPost<JobStatus<OptimizationPreflightResponse>>("/api/optimize/preflight", payload);
 }
 
 export function fetchLabStudy(studyId: number): Promise<LabSnapshot> {
@@ -221,32 +224,34 @@ export function fetchVariantDetail(variantId: number): Promise<VariantDetail> {
 export function createPaperVariant(payload: {
   trial_id: number;
   label?: string;
-}): Promise<LabActionResult> {
-  return apiPost<LabActionResult>("/api/variants", payload);
+}): Promise<JobStatus<LabActionResult>> {
+  return apiPost<JobStatus<LabActionResult>>("/api/variants", payload);
 }
 
-export function retirePaperVariant(variantId: number): Promise<LabActionResult> {
-  return apiPost<LabActionResult>(`/api/variants/${variantId}/retire`);
+export function retirePaperVariant(variantId: number): Promise<JobStatus<LabActionResult>> {
+  return apiPost<JobStatus<LabActionResult>>(`/api/variants/${variantId}/retire`);
 }
 
-export function promoteVariant(variantId: number): Promise<LabActionResult> {
-  return apiPost<LabActionResult>(`/api/variants/${variantId}/promote`);
+export function promoteVariant(variantId: number): Promise<JobStatus<LabActionResult>> {
+  return apiPost<JobStatus<LabActionResult>>(`/api/variants/${variantId}/promote`);
 }
 
-export function setTradingEnabled(payload: TradingControlPayload): Promise<StatusSnapshot> {
-  return apiPost<StatusSnapshot>("/api/control/trading", payload);
+export function setTradingEnabled(
+  payload: TradingControlPayload
+): Promise<JobStatus<StatusSnapshot>> {
+  return apiPost<JobStatus<StatusSnapshot>>("/api/control/trading", payload);
 }
 
-export function flattenNow(payload: FlattenControlPayload): Promise<FlattenResult> {
-  return apiPost<FlattenResult>("/api/control/flatten", payload);
+export function flattenNow(payload: FlattenControlPayload): Promise<JobStatus<FlattenResult>> {
+  return apiPost<JobStatus<FlattenResult>>("/api/control/flatten", payload);
 }
 
 export function fetchConfig(): Promise<ConfigSnapshot> {
   return apiGet<ConfigSnapshot>("/api/config");
 }
 
-export function updateConfig(payload: ConfigUpdateRequest): Promise<ConfigUpdateResult> {
-  return apiPut<ConfigUpdateResult>("/api/config", payload);
+export function updateConfig(payload: ConfigUpdateRequest): Promise<JobStatus<ConfigUpdateResult>> {
+  return apiPut<JobStatus<ConfigUpdateResult>>("/api/config", payload);
 }
 
 function withQuery(path: string, params: Record<string, string | number | null | undefined>) {

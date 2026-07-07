@@ -48,6 +48,7 @@ import type { ViewId } from "./shell/nav";
 import { CockpitView, type PipelineState } from "./views/CockpitView";
 import { DataImportView } from "./views/DataView";
 import { JournalView } from "./views/JournalView";
+import { JobsView } from "./views/JobsView";
 import { LabView, type LabViewModel } from "./views/LabView";
 import { ValidationView } from "./views/ValidationView";
 import { OperationsView } from "./views/OperationsView";
@@ -145,6 +146,7 @@ const ROUTES: Record<ViewId, (props: { readonly ctx: ViewContext }) => ReactNode
   lab: LabRoute,
   validation: ValidationRoute,
   operations: OperationsRoute,
+  jobs: JobsRoute,
   config: ConfigRoute,
   events: EventsRoute,
 };
@@ -174,6 +176,10 @@ function DataRoute() {
 
 function OperationsRoute({ ctx }: { readonly ctx: ViewContext }) {
   return <OperationsView status={ctx.dashboard.status} controls={ctx.controls} />;
+}
+
+function JobsRoute() {
+  return <JobsView />;
 }
 
 function ConfigRoute({ ctx }: { readonly ctx: ViewContext }) {

@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import (
-    BackgroundTasks,
     Depends,
     FastAPI,
     HTTPException,
@@ -28,14 +27,15 @@ from harbor_bot.auth import (
 )
 from harbor_bot.backtester.service import BacktestService
 from harbor_bot.config.defaults import load_default_config
-from harbor_bot.config.models import ConfigUpdateRequest
 from harbor_bot.config.service import ConfigService
 from harbor_bot.feed.book_recorder import BookRecorderStatusService, run_book_recorder
 from harbor_bot.feed.live import ingest_pricing_stream
 from harbor_bot.feed.source_service import CandleSourceService
 from harbor_bot.instruments import default_instrument_rules
+from harbor_bot.jobs.handlers import register_default_job_handlers
+from harbor_bot.jobs.service import JobService
 from harbor_bot.lab.service import LabService
-from harbor_bot.oanda.client import OandaApiError, OandaClient
+from harbor_bot.oanda.client import OandaClient
 from harbor_bot.oanda.stream import parse_pricing_stream_lines, reconnecting_frames
 from harbor_bot.observability.service import ObservabilityService
 from harbor_bot.observability.websocket import WebSocketHub
@@ -99,6 +99,10 @@ def get_config_service(connection: HTTPConnection) -> ConfigService:
     return connection.app.state.config_service
 
 
+def get_job_service(connection: HTTPConnection) -> JobService:
+    return connection.app.state.job_service
+
+
 def get_research_service(connection: HTTPConnection) -> ResearchService:
     return connection.app.state.research_service
 
@@ -131,6 +135,7 @@ PRODUCT_QUERY_SERVICE_DEPENDENCY = Depends(get_product_query_service)
 CANDLE_SOURCE_SERVICE_DEPENDENCY = Depends(get_candle_source_service)
 BOOK_RECORDER_STATUS_SERVICE_DEPENDENCY = Depends(get_book_recorder_status_service)
 CONFIG_SERVICE_DEPENDENCY = Depends(get_config_service)
+JOB_SERVICE_DEPENDENCY = Depends(get_job_service)
 RESEARCH_SERVICE_DEPENDENCY = Depends(get_research_service)
 CONTROL_SERVICE_DEPENDENCY = Depends(get_control_service)
 WEBSOCKET_HUB_DEPENDENCY = Depends(get_websocket_hub)
@@ -152,6 +157,7 @@ def create_app(
     candle_source_service: CandleSourceService | None = None,
     book_recorder_status_service: BookRecorderStatusService | None = None,
     config_service: ConfigService | None = None,
+    job_service: JobService | None = None,
     research_service: ResearchService | None = None,
     control_service: Any | None = None,
     practice_execution_service: Any | None = None,
@@ -185,6 +191,7 @@ def create_app(
         or candle_source_service is None
         or book_recorder_status_service is None
         or config_service is None
+        or job_service is None
         or research_service is None
         or readiness_checker is None
     ):
@@ -234,6 +241,14 @@ def create_app(
             defaults=load_default_config(),
         )
     app.state.config_service = config_service
+    if job_service is None:
+        job_service = JobService(
+            engine=persistence_engine,
+            backend=app.state.settings.harbor_jobs_backend,
+            worker_count=app.state.settings.harbor_job_worker_count,
+            run_inline=app.state.settings.harbor_jobs_backend == "memory",
+        )
+    app.state.job_service = job_service
     if research_service is None:
         research_service = ResearchService(persistence_engine=persistence_engine)
     app.state.research_service = research_service
@@ -254,10 +269,22 @@ def create_app(
         )
     app.state.readiness_checker = readiness_checker
 
+    register_default_job_handlers(
+        app.state.job_service,
+        candle_source_service=app.state.candle_source_service,
+        research_service=app.state.research_service,
+        backtest_service=app.state.backtest_service,
+        optimizer_service=app.state.optimizer_service,
+        lab_service=app.state.lab_service,
+        config_service=app.state.config_service,
+        control_service=app.state.control_service,
+    )
+
     app.middleware("http")(require_http_auth)
 
     @app.on_event("startup")
     async def start_runtime_workers() -> None:
+        await app.state.job_service.start()
         if _should_start_live_pricing_stream(app):
             _start_live_pricing_stream(app)
         if _should_start_book_recorder(app):
@@ -265,6 +292,7 @@ def create_app(
 
     @app.on_event("shutdown")
     async def stop_runtime_workers() -> None:
+        await app.state.job_service.stop()
         await _cancel_runtime_task(
             app,
             task_attr="live_pricing_stream_task",
@@ -294,6 +322,66 @@ def create_app(
         if result.get("status") != "ready":
             raise HTTPException(status_code=503, detail=_jsonable(result))
         return _jsonable(result)
+
+    @app.get("/api/jobs")
+    async def list_jobs(
+        limit: int = 50,
+        status: str | None = None,
+        kind: str | None = None,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
+    ) -> dict[str, Any]:
+        return _jsonable(await service.list_jobs(limit=limit, status=status, kind=kind))
+
+    @app.post("/api/jobs")
+    async def submit_job(
+        payload: dict[str, Any],
+        service: JobService = JOB_SERVICE_DEPENDENCY,
+    ) -> dict[str, Any]:
+        try:
+            return _jsonable(
+                await service.submit(
+                    kind=str(payload["kind"]),
+                    params=payload.get("params") if isinstance(payload.get("params"), dict) else {},
+                    priority=int(payload.get("priority") or 0),
+                    dedupe_key=(
+                        None
+                        if payload.get("dedupe_key") is None
+                        else str(payload.get("dedupe_key"))
+                    ),
+                )
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=400, detail="kind is required") from exc
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/jobs/{job_id}")
+    async def read_job(
+        job_id: str,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
+    ) -> dict[str, Any]:
+        job = await service.get_job(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return _jsonable(job)
+
+    @app.get("/api/jobs/{job_id}/events")
+    async def read_job_events(
+        job_id: str,
+        limit: int = 200,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
+    ) -> dict[str, Any]:
+        return _jsonable(await service.list_events(job_id, limit=limit))
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    async def cancel_job(
+        job_id: str,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
+    ) -> dict[str, Any]:
+        job = await service.cancel(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return _jsonable(job)
 
     @app.get("/api/status")
     async def read_status(
@@ -337,34 +425,34 @@ def create_app(
     @app.post("/api/candles/backfill")
     async def start_candle_backfill(
         payload: dict[str, Any],
-        service: CandleSourceService = CANDLE_SOURCE_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
         try:
-            return _jsonable(await service.start_backfill(payload))
+            return _jsonable(
+                await service.submit(kind="candles.backfill", params=payload, priority=25)
+            )
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/candles/import")
     async def import_candles(
         payload: dict[str, Any],
-        service: CandleSourceService = CANDLE_SOURCE_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
         try:
-            return _jsonable(await service.import_historical(payload))
-        except OandaApiError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            return _jsonable(
+                await service.submit(kind="candles.import", params=payload, priority=20)
+            )
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/candles/sync")
     async def sync_candles(
         payload: dict[str, Any],
-        service: CandleSourceService = CANDLE_SOURCE_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
         try:
-            return _jsonable(await service.sync(payload))
-        except OandaApiError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            return _jsonable(await service.submit(kind="candles.sync", params=payload, priority=20))
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -428,141 +516,57 @@ def create_app(
     @app.post("/api/research/edge/scan")
     async def scan_edge(
         payload: dict[str, Any],
-        service: ResearchService = RESEARCH_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
-        raw_instruments = payload.get("instruments")
-        instruments = (
-            tuple(str(i).strip().upper() for i in raw_instruments)
-            if isinstance(raw_instruments, list)
-            else None
-        )
-        raw_horizons = payload.get("horizons")
-        horizons = (
-            tuple(int(h) for h in raw_horizons)
-            if isinstance(raw_horizons, list)
-            else (15, 30, 60, 120)
-        )
-        raw_algorithms = payload.get("algorithms")
-        algorithms = (
-            tuple(str(value).strip() for value in raw_algorithms)
-            if isinstance(raw_algorithms, list)
-            else None
-        )
-        window_days = int(payload.get("window_days") or DEFAULT_RESEARCH_WINDOW_DAYS)
-        return await service.edge_scan(
-            instruments=instruments,
-            horizons=horizons,
-            algorithm_ids=algorithms,
-            window_days=window_days,
+        return _jsonable(
+            await service.submit(kind="research.edge_scan", params=payload, priority=0)
         )
 
     @app.post("/api/research/edge/pooled")
     async def scan_pooled_edge(
         payload: dict[str, Any],
-        service: ResearchService = RESEARCH_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
-        raw_instruments = payload.get("instruments")
-        instruments = (
-            tuple(str(i).strip().upper() for i in raw_instruments)
-            if isinstance(raw_instruments, list)
-            else None
-        )
-        raw_horizons = payload.get("horizons")
-        horizons = (
-            tuple(int(h) for h in raw_horizons)
-            if isinstance(raw_horizons, list)
-            else (15, 30, 60, 120)
-        )
-        raw_algorithms = payload.get("algorithms")
-        algorithms = (
-            tuple(str(value).strip() for value in raw_algorithms)
-            if isinstance(raw_algorithms, list)
-            else None
-        )
-        return await service.start_pooled_edge_scan(
-            instruments=instruments,
-            horizons=horizons,
-            algorithm_ids=algorithms,
-            window_days=int(payload.get("window_days") or DEFAULT_RESEARCH_WINDOW_DAYS),
+        return _jsonable(
+            await service.submit(
+                kind="research.pooled_edge_scan",
+                params=payload,
+                priority=0,
+                dedupe_key="research.pooled_edge_scan",
+            )
         )
 
     @app.get("/api/research/edge/pooled")
     async def read_pooled_edge_status(
-        service: ResearchService = RESEARCH_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
-        return await service.pooled_edge_scan_status()
+        return _jsonable(await service.list_jobs(kind="research.pooled_edge_scan", limit=1))
 
     @app.post("/api/research/edge/barriers")
     async def scan_barrier_edge(
         payload: dict[str, Any],
-        service: ResearchService = RESEARCH_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
-        raw_horizons = payload.get("horizons")
-        horizons = (
-            tuple(int(h) for h in raw_horizons) if isinstance(raw_horizons, list) else (30, 60, 120)
-        )
-        raw_algorithms = payload.get("algorithms")
-        algorithms = (
-            tuple(str(value).strip() for value in raw_algorithms)
-            if isinstance(raw_algorithms, list)
-            else None
-        )
-        return await service.barrier_scan(
-            instrument=str(payload.get("instrument") or "EUR_USD").strip().upper(),
-            horizons=horizons,
-            barrier_r=payload.get("barrier_r", "5.0"),
-            algorithm_ids=algorithms,
-            window_days=int(payload.get("window_days") or DEFAULT_RESEARCH_WINDOW_DAYS),
+        return _jsonable(
+            await service.submit(kind="research.barrier_scan", params=payload, priority=0)
         )
 
     @app.post("/api/research/capture")
     async def capture_edge(
         payload: dict[str, Any],
-        service: ResearchService = RESEARCH_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
-        raw_horizons = payload.get("horizons")
-        horizons = (
-            tuple(int(h) for h in raw_horizons) if isinstance(raw_horizons, list) else (15, 30, 60)
-        )
-        raw_algorithms = payload.get("algorithms")
-        algorithms = (
-            tuple(str(value).strip() for value in raw_algorithms)
-            if isinstance(raw_algorithms, list)
-            else (
-                "generic_sweep_continuation",
-                "early_ny_sweep_continuation",
-            )
-        )
-        return await service.capture_scan(
-            instrument=str(payload.get("instrument") or "EUR_USD").strip().upper(),
-            horizons=horizons,
-            algorithm_ids=algorithms,
-            window_days=int(payload.get("window_days") or DEFAULT_RESEARCH_WINDOW_DAYS),
-            spread_pips=payload.get("spread_pips", "0.8"),
-            slippage_pips=payload.get("slippage_pips", "0.1"),
+        return _jsonable(
+            await service.submit(kind="research.capture_scan", params=payload, priority=0)
         )
 
     @app.post("/api/research/directions/scan")
     async def scan_directions(
         payload: dict[str, Any],
-        service: ResearchService = RESEARCH_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
-        raw_instruments = payload.get("instruments")
-        instruments = (
-            tuple(str(i).strip().upper() for i in raw_instruments)
-            if isinstance(raw_instruments, list)
-            else None
-        )
-        raw_algorithms = payload.get("algorithms")
-        algorithms = (
-            tuple(str(value).strip() for value in raw_algorithms)
-            if isinstance(raw_algorithms, list)
-            else None
-        )
-        return await service.direction_scan(
-            instruments=instruments,
-            algorithm_ids=algorithms,
-            window_days=int(payload.get("window_days") or DEFAULT_RESEARCH_WINDOW_DAYS),
+        return _jsonable(
+            await service.submit(kind="research.direction_scan", params=payload, priority=0)
         )
 
     @app.get("/api/research/cross/algorithms")
@@ -574,48 +578,19 @@ def create_app(
     @app.post("/api/research/cross/scan")
     async def scan_cross(
         payload: dict[str, Any],
-        service: ResearchService = RESEARCH_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
-        raw_instruments = payload.get("instruments")
-        instruments = (
-            tuple(str(i).strip().upper() for i in raw_instruments)
-            if isinstance(raw_instruments, list)
-            else None
-        )
-        raw_algorithms = payload.get("algorithms")
-        algorithms = (
-            tuple(str(value).strip() for value in raw_algorithms)
-            if isinstance(raw_algorithms, list)
-            else None
-        )
-        return await service.cross_scan(
-            instruments=instruments,
-            algorithm_ids=algorithms,
-            window_days=int(payload.get("window_days") or DEFAULT_RESEARCH_WINDOW_DAYS),
+        return _jsonable(
+            await service.submit(kind="research.cross_scan", params=payload, priority=0)
         )
 
     @app.post("/api/research/triangular/capture")
     async def capture_triangular(
         payload: dict[str, Any],
-        service: ResearchService = RESEARCH_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
-        raw_thresholds = payload.get("thresholds")
-        thresholds = (
-            tuple(float(value) for value in raw_thresholds)
-            if isinstance(raw_thresholds, list)
-            else (1.0, 1.5, 2.0)
-        )
-        raw_horizons = payload.get("horizons")
-        horizons = (
-            tuple(int(value) for value in raw_horizons)
-            if isinstance(raw_horizons, list)
-            else (1, 3, 5, 10)
-        )
-        return await service.triangular_capture(
-            thresholds=thresholds,
-            horizons=horizons,
-            window_days=int(payload.get("window_days") or DEFAULT_RESEARCH_WINDOW_DAYS),
-            cost_bps_per_leg=float(payload.get("cost_bps_per_leg") or 1.5),
+        return _jsonable(
+            await service.submit(kind="research.triangular_capture", params=payload, priority=0)
         )
 
     @app.get("/api/trades")
@@ -649,10 +624,10 @@ def create_app(
     @app.post("/api/backtests")
     async def start_backtest(
         payload: dict[str, Any],
-        service: BacktestService = BACKTEST_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
         try:
-            return await service.start_backtest(payload)
+            return _jsonable(await service.submit(kind="backtest.run", params=payload, priority=5))
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -666,21 +641,24 @@ def create_app(
     @app.post("/api/optimize")
     async def start_optimization(
         payload: dict[str, Any],
-        background_tasks: BackgroundTasks,
-        service: OptimizerService = OPTIMIZER_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
         try:
-            return await service.start_optimization(payload, background_tasks=background_tasks)
+            return _jsonable(
+                await service.submit(kind="optimization.run", params=payload, priority=5)
+            )
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/optimize/preflight")
     async def preflight_optimization(
         payload: dict[str, Any],
-        service: OptimizerService = OPTIMIZER_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
         try:
-            return _jsonable(await service.preflight_optimization(payload))
+            return _jsonable(
+                await service.submit(kind="optimization.preflight", params=payload, priority=10)
+            )
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -726,14 +704,12 @@ def create_app(
     @app.put("/api/config")
     async def update_config_values(
         payload: dict[str, Any],
-        service: ConfigService = CONFIG_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
         try:
-            request = ConfigUpdateRequest(
-                updates=payload["updates"],
-                confirmation=str(payload["confirmation"]),
+            return _jsonable(
+                await service.submit(kind="config.update", params=payload, priority=50)
             )
-            return _jsonable(await service.update_config(request))
         except KeyError as exc:
             raise HTTPException(
                 status_code=400,
@@ -745,14 +721,13 @@ def create_app(
     @app.post("/api/variants")
     async def create_paper_variant(
         payload: dict[str, Any],
-        service: LabService = LAB_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
         try:
-            trial_id = int(payload["trial_id"])
-            label = payload.get("label")
-            if label is not None:
-                label = str(label)
-            return _jsonable(await service.create_paper_variant(trial_id=trial_id, label=label))
+            _ = payload["trial_id"]
+            return _jsonable(
+                await service.submit(kind="variant.create", params=payload, priority=30)
+            )
         except KeyError as exc:
             raise HTTPException(status_code=400, detail="trial_id is required") from exc
         except (TypeError, ValueError) as exc:
@@ -761,42 +736,45 @@ def create_app(
     @app.post("/api/variants/{variant_id}/retire")
     async def retire_paper_variant(
         variant_id: int,
-        service: LabService = LAB_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
-        result = await service.retire_paper_variant(variant_id=variant_id)
-        if result.status == "not_found":
-            raise HTTPException(status_code=404, detail="paper variant not found")
-        return _jsonable(result)
+        return _jsonable(
+            await service.submit(
+                kind="variant.retire",
+                params={"variant_id": variant_id},
+                priority=30,
+            )
+        )
 
     @app.post("/api/variants/{variant_id}/promote")
     async def promote_variant_for_practice(
         variant_id: int,
-        service: LabService = LAB_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
         try:
-            result = await service.promote_variant_for_practice(
-                variant_id=variant_id,
-                trading_enabled=False,
-                open_broker_trade_count=0,
+            return _jsonable(
+                await service.submit(
+                    kind="variant.promote",
+                    params={"variant_id": variant_id},
+                    priority=30,
+                )
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if result.status == "not_found":
-            raise HTTPException(status_code=404, detail="paper variant not found")
-        return _jsonable(result)
 
     @app.post("/api/control/trading")
     async def set_trading_enabled(
         payload: dict[str, Any],
-        service: Any = CONTROL_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
         try:
-            enabled = bool(payload["enabled"])
-            confirmation_token = str(payload["confirmation_token"])
+            _ = payload["enabled"]
+            _ = payload["confirmation_token"]
             return _jsonable(
-                await service.set_trading_enabled(
-                    enabled=enabled,
-                    confirmation_token=confirmation_token,
+                await service.submit(
+                    kind="control.set_trading_enabled",
+                    params=payload,
+                    priority=100,
                 )
             )
         except KeyError as exc:
@@ -810,16 +788,12 @@ def create_app(
     @app.post("/api/control/flatten")
     async def flatten_now(
         payload: dict[str, Any],
-        service: Any = CONTROL_SERVICE_DEPENDENCY,
+        service: JobService = JOB_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
         try:
-            confirmation_token = str(payload["confirmation_token"])
-            reason = str(payload.get("reason", "manual"))
+            _ = payload["confirmation_token"]
             return _jsonable(
-                await service.flatten_now(
-                    reason=reason,
-                    confirmation_token=confirmation_token,
-                )
+                await service.submit(kind="control.flatten", params=payload, priority=100)
             )
         except KeyError as exc:
             raise HTTPException(status_code=400, detail="confirmation_token is required") from exc

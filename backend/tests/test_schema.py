@@ -13,6 +13,8 @@ EXPECTED_TABLES = {
     "equity_snapshots",
     "events",
     "fvgs",
+    "job_events",
+    "jobs",
     "opt_studies",
     "opt_trials",
     "sessions",
@@ -90,6 +92,47 @@ def test_config_and_events_store_jsonb_payloads() -> None:
     assert _has_unique_constraint(metadata.tables["broker_transactions"], ["transaction_id"])
 
 
+def test_jobs_tables_store_persisted_work_and_events() -> None:
+    jobs = metadata.tables["jobs"]
+    assert {
+        "id",
+        "kind",
+        "status",
+        "priority",
+        "dedupe_key",
+        "params_json",
+        "progress_json",
+        "result_json",
+        "error_json",
+        "resource_json",
+        "created_by",
+        "worker_id",
+        "related_type",
+        "related_id",
+        "created_at",
+        "started_at",
+        "finished_at",
+        "updated_at",
+    } <= set(jobs.columns.keys())
+    assert _has_check_constraint(jobs, "jobs_status_check")
+    assert _is_jsonb("jobs", "params_json")
+    assert _is_jsonb("jobs", "progress_json")
+    assert _is_jsonb("jobs", "result_json")
+    assert _is_jsonb("jobs", "error_json")
+    assert _is_jsonb("jobs", "resource_json")
+    assert _has_index(jobs, ["status", "priority", "created_at"])
+    assert _has_index(jobs, ["kind", "created_at"])
+    assert _has_index(jobs, ["dedupe_key"])
+
+    job_events = metadata.tables["job_events"]
+    assert {"job_id", "level", "event_type", "message", "data_json"} <= set(
+        job_events.columns.keys()
+    )
+    assert _has_foreign_key(job_events, ["job_id"], "jobs")
+    assert _is_jsonb("job_events", "data_json")
+    assert _has_index(job_events, ["job_id", "ts"])
+
+
 def test_book_snapshots_are_append_only_jsonb_snapshots() -> None:
     snapshots = metadata.tables["book_snapshots"]
     assert {
@@ -132,6 +175,11 @@ def _has_check_constraint(table, name: str) -> bool:
         isinstance(constraint, CheckConstraint) and constraint.name in expected_names
         for constraint in table.constraints
     )
+
+
+def _has_index(table, columns: list[str]) -> bool:
+    expected = set(columns)
+    return any({column.name for column in index.columns} == expected for index in table.indexes)
 
 
 def _is_jsonb(table_name: str, column_name: str) -> bool:

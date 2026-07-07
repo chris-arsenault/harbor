@@ -13,7 +13,18 @@ test("submits the active H113 reversal preset and renders its row", async () => 
   const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
     const url = requestUrl(input);
     if (url.startsWith("/api/research/cross/scan")) {
-      return Promise.resolve(new Response(JSON.stringify(crossResult), { status: 200 }));
+      return Promise.resolve(
+        new Response(JSON.stringify(jobStatus("research.cross_scan", crossResult)), {
+          status: 200,
+        })
+      );
+    }
+    if (url === "/api/jobs/job-1") {
+      return Promise.resolve(
+        new Response(JSON.stringify(jobStatus("research.cross_scan", crossResult)), {
+          status: 200,
+        })
+      );
     }
     return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
   });
@@ -48,7 +59,18 @@ test("submits archived H100-H102 rerun from archive panel", async () => {
   const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
     const url = requestUrl(input);
     if (url.startsWith("/api/research/cross/scan")) {
-      return Promise.resolve(new Response(JSON.stringify(archivedCrossResult), { status: 200 }));
+      return Promise.resolve(
+        new Response(JSON.stringify(jobStatus("research.cross_scan", archivedCrossResult)), {
+          status: 200,
+        })
+      );
+    }
+    if (url === "/api/jobs/job-1") {
+      return Promise.resolve(
+        new Response(JSON.stringify(jobStatus("research.cross_scan", archivedCrossResult)), {
+          status: 200,
+        })
+      );
     }
     return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
   });
@@ -90,6 +112,29 @@ function requestUrl(input: string | URL | Request): string {
     return input;
   }
   return input instanceof URL ? input.toString() : input.url;
+}
+
+function jobStatus(kind: string, result: unknown) {
+  return {
+    job_id: "job-1",
+    kind,
+    status: "succeeded",
+    priority: 0,
+    dedupe_key: null,
+    params: {},
+    progress: { stage: "completed" },
+    result,
+    error: null,
+    resources: { elapsed_ms: 50, cpu_seconds: 0.01, rss_mb: 128, peak_rss_mb: 130 },
+    created_by: null,
+    worker_id: "test-worker",
+    related_type: null,
+    related_id: null,
+    created_at: "2026-07-03T10:00:00+00:00",
+    started_at: "2026-07-03T10:00:00+00:00",
+    finished_at: "2026-07-03T10:00:01+00:00",
+    updated_at: "2026-07-03T10:00:01+00:00",
+  };
 }
 
 const crossResult = {

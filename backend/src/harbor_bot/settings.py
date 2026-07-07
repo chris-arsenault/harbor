@@ -94,6 +94,8 @@ class Settings(BaseSettings):
         default="GBP_USD,EUR_USD,USD_JPY,EUR_JPY,GBP_JPY,AUD_JPY,AUD_USD,EUR_GBP",
         validation_alias="HARBOR_RESEARCH_INSTRUMENTS",
     )
+    harbor_jobs_backend: str = Field(default="postgres", validation_alias="HARBOR_JOBS_BACKEND")
+    harbor_job_worker_count: int = Field(default=1, validation_alias="HARBOR_JOB_WORKER_COUNT")
 
     @property
     def async_database_url(self) -> str:
@@ -138,6 +140,12 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         if normalized_env == "live" and not self.allow_live:
             msg = "OANDA live mode requires ALLOW_LIVE=true"
+            raise ValueError(msg)
+        if self.harbor_jobs_backend not in {"postgres", "memory"}:
+            msg = "HARBOR_JOBS_BACKEND must be 'postgres' or 'memory'"
+            raise ValueError(msg)
+        if self.harbor_job_worker_count <= 0:
+            msg = "HARBOR_JOB_WORKER_COUNT must be positive"
             raise ValueError(msg)
         if self.harbor_auth_required and (
             not self.harbor_auth_issuer_url or not self.harbor_auth_client_id

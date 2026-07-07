@@ -205,6 +205,19 @@ class CandleSourceService:
         self._backfill_task = asyncio.create_task(self._run_backfill_worker(plan))
         return await self.get_backfill_status()
 
+    async def run_backfill(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Run the historical backfill to completion under an external job runner."""
+        if not (self.settings.oanda_api_token and self.settings.oanda_account_id):
+            msg = "OANDA_API_TOKEN and OANDA_ACCOUNT_ID are required to source candles"
+            raise ValueError(msg)
+
+        instruments = _payload_instruments(payload, self.settings)
+        moment = self.clock().astimezone(UTC)
+        plan = await self._build_backfill_plan(instruments=instruments, moment=moment)
+        self._backfill_status = backfill_status_from_plan(plan, job_id=uuid4().hex)
+        await self._run_backfill_worker(plan)
+        return await self.get_backfill_status()
+
     async def _build_backfill_plan(
         self, *, instruments: tuple[str, ...], moment: datetime
     ) -> BackfillPlan:

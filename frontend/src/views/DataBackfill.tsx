@@ -46,7 +46,7 @@ export function BackfillControls({
       type="button"
       className="btn btn--primary"
       disabled={!ready || running || mutation.isPending}
-      onClick={() => mutation.mutate()}
+      onClick={() => mutation.mutate(undefined)}
     >
       {running || mutation.isPending ? "Collecting data…" : "Collect missing data"}
     </button>

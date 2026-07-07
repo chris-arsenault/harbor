@@ -33,7 +33,10 @@ def upgrade() -> None:
     if "client_order_id" not in trade_columns:
         op.add_column("trades", sa.Column("client_order_id", sa.String(length=256), nullable=True))
     if "open_transaction_id" not in trade_columns:
-        op.add_column("trades", sa.Column("open_transaction_id", sa.String(length=128), nullable=True))
+        op.add_column(
+            "trades",
+            sa.Column("open_transaction_id", sa.String(length=128), nullable=True),
+        )
     if "close_transaction_id" not in trade_columns:
         op.add_column(
             "trades",

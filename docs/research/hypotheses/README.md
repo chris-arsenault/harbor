@@ -29,7 +29,7 @@ an economic claim first, then an edge-search algorithm. Status values are
 | [H112](H112-lead-lag-network.md) | active / exploratory | `lead_lag_network_probe` | Currency-network lead/lag propagation timing (family FDR-gated). |
 | [H113](H113-cross-sectional-reversal.md) | active / candidate | `cs_reversal_20d_5d_tranched` | Vol-scaled, tranched cross-sectional reversal (inverted H100 momentum). |
 | [H114](H114-cross-pair-sweep-divergence.md) | active / exploratory | `sweep_divergence_probe` | Sibling-confirmed sweeps continue; divergent sweeps revert. |
-| [H115](H115-multi-candle-sweep-reclaim.md) | active / exploratory | `multi_candle_sweep_reclaim_reversal` | Slow breach-then-reclaim sweeps the single-candle definition misses. |
+| [H115](H115-multi-candle-sweep-reclaim.md) | rejected | `multi_candle_sweep_reclaim_reversal` | Pooled panel scan (3,600 events): no reversal edge; weak sub-cost continuation lean. |
 | [H116](H116-triple-barrier-sweep-outcomes.md) | active / exploratory | `run_barrier_scan` barrier scoring | First-touch ±k·ATR barrier outcomes; meta-label training target. |
 
 ## Research gate

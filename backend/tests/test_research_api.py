@@ -79,7 +79,9 @@ def test_capture_scan_routes_payload_to_research_service() -> None:
     )
 
     assert response.status_code == 200
-    assert response.json()["received"] == {
+    assert response.json()["kind"] == "research.capture_scan"
+    assert response.json()["status"] == "succeeded"
+    assert response.json()["result"]["received"] == {
         "instrument": "EUR_USD",
         "algorithm_ids": ["generic_sweep_continuation"],
         "horizons": [15, 30],
@@ -103,7 +105,9 @@ def test_cross_scan_routes_payload_to_research_service() -> None:
     )
 
     assert response.status_code == 200
-    assert response.json()["received"] == {
+    assert response.json()["kind"] == "research.cross_scan"
+    assert response.json()["status"] == "succeeded"
+    assert response.json()["result"]["received"] == {
         "instruments": ["EUR_USD", "GBP_USD", "EUR_GBP"],
         "algorithm_ids": ["tri_eur_gbp_residual_5d"],
         "window_days": 730,
@@ -124,7 +128,9 @@ def test_direction_scan_routes_payload_to_research_service() -> None:
     )
 
     assert response.status_code == 200
-    assert response.json()["received"] == {
+    assert response.json()["kind"] == "research.direction_scan"
+    assert response.json()["status"] == "succeeded"
+    assert response.json()["result"]["received"] == {
         "instruments": ["EUR_USD", "BTC_USD"],
         "algorithm_ids": ["weekend_risk_gap_probe"],
         "window_days": 730,
@@ -146,7 +152,9 @@ def test_triangular_capture_routes_payload_to_research_service() -> None:
     )
 
     assert response.status_code == 200
-    assert response.json()["received"] == {
+    assert response.json()["kind"] == "research.triangular_capture"
+    assert response.json()["status"] == "succeeded"
+    assert response.json()["result"]["received"] == {
         "thresholds": [1.0, 2.0],
         "horizons": [3, 5],
         "window_days": 730,
@@ -177,7 +185,7 @@ def test_edge_study_with_no_window_returns_empty() -> None:
     assert result["warnings"][0]["type"] == "no_data"
 
 
-def test_edge_scan_defaults_to_active_reclaim_algorithm_only() -> None:
+def test_edge_scan_defaults_to_no_active_algorithms_after_h115_rejection() -> None:
     service = ResearchService(candle_reader=_fixture_records, window_selector=_fixed_window)
 
     result = asyncio.run(
@@ -185,16 +193,12 @@ def test_edge_scan_defaults_to_active_reclaim_algorithm_only() -> None:
     )
 
     assert result["statistical_notes"]["instrument_count"] == 1
-    assert result["statistical_notes"]["algorithm_count"] == 1
+    assert result["statistical_notes"]["algorithm_count"] == 0
     assert result["statistical_notes"]["horizon_count"] == 2
-    assert result["statistical_notes"]["planned_overall_test_count"] == 2
-    assert result["statistical_notes"]["overall_test_count"] == 2
-    assert [algorithm["algorithm_id"] for algorithm in result["algorithms"]] == [
-        "multi_candle_sweep_reclaim_reversal"
-    ]
-    assert {row["algorithm_id"] for row in result["results"]} == {
-        "multi_candle_sweep_reclaim_reversal"
-    }
+    assert result["statistical_notes"]["planned_overall_test_count"] == 0
+    assert result["statistical_notes"]["overall_test_count"] == 0
+    assert result["algorithms"] == []
+    assert result["results"] == []
 
 
 def test_explicit_archived_edge_scan_reports_multiple_testing_notes() -> None:

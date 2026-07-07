@@ -26,8 +26,10 @@ def test_config_routes_read_update_and_audit_through_injected_service() -> None:
     assert snapshot.status_code == 200
     assert snapshot.json()["values"][0]["key"] == "risk_per_trade_pct"
     assert updated.status_code == 200
-    assert updated.json()["status"] == "updated"
-    assert updated.json()["diff"][0]["key"] == "risk_per_trade_pct"
+    assert updated.json()["kind"] == "config.update"
+    assert updated.json()["status"] == "succeeded"
+    assert updated.json()["result"]["status"] == "updated"
+    assert updated.json()["result"]["diff"][0]["key"] == "risk_per_trade_pct"
     assert service.requests == [
         ConfigUpdateRequest(
             updates={"risk_per_trade_pct": {"value": 0.7}},
@@ -41,8 +43,10 @@ def test_config_update_rejects_bad_payloads() -> None:
 
     response = client.put("/api/config", json={"updates": {}})
 
-    assert response.status_code == 400
-    assert response.json() == {"detail": "updates and confirmation are required"}
+    assert response.status_code == 200
+    assert response.json()["kind"] == "config.update"
+    assert response.json()["status"] == "failed"
+    assert response.json()["error"]["message"] == "'confirmation'"
 
 
 class FakeConfigService:

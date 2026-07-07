@@ -16,7 +16,9 @@ def test_promote_variant_endpoint_uses_lab_service_practice_promotion() -> None:
     response = client.post("/api/variants/7/promote")
 
     assert response.status_code == 200
-    assert response.json() == {
+    assert response.json()["kind"] == "variant.promote"
+    assert response.json()["status"] == "succeeded"
+    assert response.json()["result"] == {
         "action": "promote_practice_variant",
         "variant_id": 7,
         "status": "promoted",
@@ -34,8 +36,10 @@ def test_trading_control_endpoint_requires_confirmation_and_returns_controls() -
     )
 
     assert response.status_code == 200
-    assert response.json()["trading_enabled"] is True
-    assert response.json()["kill_switch_state"] == "clear"
+    assert response.json()["kind"] == "control.set_trading_enabled"
+    assert response.json()["status"] == "succeeded"
+    assert response.json()["result"]["trading_enabled"] is True
+    assert response.json()["result"]["kill_switch_state"] == "clear"
     assert controls.trading_requests == [(True, "OANDA_PRACTICE")]
 
 
@@ -49,8 +53,10 @@ def test_flatten_endpoint_requires_confirmation_and_returns_result() -> None:
     )
 
     assert response.status_code == 200
-    assert response.json()["reason"] == "manual"
-    assert response.json()["closed_trade_ids"] == ["7001"]
+    assert response.json()["kind"] == "control.flatten"
+    assert response.json()["status"] == "succeeded"
+    assert response.json()["result"]["reason"] == "manual"
+    assert response.json()["result"]["closed_trade_ids"] == ["7001"]
     assert controls.flatten_requests == [("manual", "OANDA_PRACTICE")]
 
 
@@ -63,8 +69,10 @@ def test_control_guard_failures_return_400() -> None:
         json={"enabled": True, "confirmation_token": "bad"},
     )
 
-    assert response.status_code == 400
-    assert response.json() == {"detail": "invalid practice trading confirmation token"}
+    assert response.status_code == 200
+    assert response.json()["kind"] == "control.set_trading_enabled"
+    assert response.json()["status"] == "failed"
+    assert response.json()["error"]["message"] == "invalid practice trading confirmation token"
 
 
 def test_status_endpoint_serializes_m9_execution_fields() -> None:

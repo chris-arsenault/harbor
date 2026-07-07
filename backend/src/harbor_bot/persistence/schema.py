@@ -195,6 +195,49 @@ events = Table(
     Column("data_json", JSONB, nullable=False, server_default="{}"),
 )
 
+jobs = Table(
+    "jobs",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("kind", String(128), nullable=False),
+    Column("status", String(32), nullable=False),
+    Column("priority", Integer, nullable=False, server_default="0"),
+    Column("dedupe_key", String(256)),
+    Column("params_json", JSONB, nullable=False, server_default="{}"),
+    Column("progress_json", JSONB, nullable=False, server_default="{}"),
+    Column("result_json", JSONB),
+    Column("error_json", JSONB),
+    Column("resource_json", JSONB, nullable=False, server_default="{}"),
+    Column("created_by", String(128)),
+    Column("worker_id", String(128)),
+    Column("related_type", String(64)),
+    Column("related_id", String(128)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("started_at", DateTime(timezone=True)),
+    Column("finished_at", DateTime(timezone=True)),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')",
+        name="jobs_status_check",
+    ),
+    Index("ix_jobs_status_priority_created_at", "status", "priority", "created_at"),
+    Index("ix_jobs_kind_created_at", "kind", "created_at"),
+    Index("ix_jobs_dedupe_key", "dedupe_key"),
+)
+
+job_events = Table(
+    "job_events",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column("job_id", String(36), ForeignKey("jobs.id"), nullable=False),
+    Column("ts", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("level", String(32), nullable=False),
+    Column("event_type", String(64), nullable=False),
+    Column("message", Text, nullable=False),
+    Column("data_json", JSONB, nullable=False, server_default="{}"),
+    Index("ix_job_events_job_id_ts", "job_id", "ts"),
+)
+
 config = Table(
     "config",
     metadata,

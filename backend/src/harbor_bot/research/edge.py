@@ -863,13 +863,12 @@ def available_edge_algorithms() -> tuple[EdgeAlgorithm, ...]:
             hypothesis_id="H115",
             label="Multi-candle sweep reclaim reversal",
             description=(
-                "A level breach that closes beyond the level and is reclaimed by a "
-                "close back inside within the FVG window. The single-candle sweep "
-                "definition cannot see these slower stop-runs; this is the "
-                "complementary event population."
+                "Rejected 2026-07-03: the pooled panel scan (3,600 events, ~508 "
+                "trading days) found no reversal edge at any horizon; both sweep "
+                "populations lean weakly toward continuation, below cost."
             ),
             event_builder=_multi_candle_reclaim_events,
-            lifecycle="active",
+            lifecycle="archived",
         ),
         EdgeAlgorithm(
             algorithm_id="generic_sweep_continuation",

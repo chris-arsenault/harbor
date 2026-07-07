@@ -37,15 +37,11 @@ FIXTURE_DIR = Path(__file__).parent / "fixtures" / "backtester"
 def test_default_edge_scan_excludes_archived_sweep_family() -> None:
     algorithms = {algorithm.algorithm_id: algorithm for algorithm in available_edge_algorithms()}
 
-    # Only the H115 reclaim population is active; the rejected H001-H007 family
-    # stays archived and out of the defaults.
-    assert default_edge_algorithm_ids() == ("multi_candle_sweep_reclaim_reversal",)
+    # The whole sweep family is rejected (H115 joined H001-H007 after the
+    # 2026-07-03 pooled panel scan); nothing is active by default.
+    assert default_edge_algorithm_ids() == ()
     assert algorithms["multi_candle_sweep_reclaim_reversal"].hypothesis_id == "H115"
-    assert all(
-        algorithm.lifecycle == "archived"
-        for algorithm_id, algorithm in algorithms.items()
-        if algorithm_id != "multi_candle_sweep_reclaim_reversal"
-    )
+    assert {algorithm.lifecycle for algorithm in algorithms.values()} == {"archived"}
 
 
 def test_summarize_reports_count_mean_and_hit_rate() -> None:

@@ -50,12 +50,16 @@ class FakeCandleSourceService:
         }
 
     async def start_backfill(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self.run_backfill(payload)
+
+    async def run_backfill(self, payload: dict[str, Any]) -> dict[str, Any]:
         self.calls.append(payload)
         return {
             **(await self.get_backfill_status()),
-            "status": "running",
+            "status": "completed",
             "job_id": "job-1",
             "total_ranges": 3,
+            "completed_ranges": 3,
         }
 
 
@@ -66,8 +70,10 @@ def test_post_candles_sync_routes_through_service() -> None:
     response = client.post("/api/candles/sync", json={"days": 90})
 
     assert response.status_code == 200
-    assert response.json()["days"] == 90
-    assert response.json()["reports"][0]["instrument"] == "EUR_USD"
+    assert response.json()["kind"] == "candles.sync"
+    assert response.json()["status"] == "succeeded"
+    assert response.json()["result"]["days"] == 90
+    assert response.json()["result"]["reports"][0]["instrument"] == "EUR_USD"
     assert service.calls == [{"days": 90}]
 
 
@@ -81,6 +87,7 @@ def test_candles_backfill_routes_through_service() -> None:
     assert status.status_code == 200
     assert status.json()["status"] == "idle"
     assert started.status_code == 200
-    assert started.json()["status"] == "running"
-    assert started.json()["job_id"] == "job-1"
+    assert started.json()["kind"] == "candles.backfill"
+    assert started.json()["status"] == "succeeded"
+    assert started.json()["result"]["job_id"] == "job-1"
     assert service.calls == [{}]

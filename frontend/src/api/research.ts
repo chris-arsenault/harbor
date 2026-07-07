@@ -1,4 +1,5 @@
 import { apiGet, apiPost } from "./client";
+import type { JobListResponse, JobStatus } from "./jobs";
 
 export interface ForwardSummary {
   count: number;
@@ -138,8 +139,8 @@ export interface EdgeScanPayload {
   window_days: number;
 }
 
-export function fetchEdgeScan(payload: EdgeScanPayload): Promise<EdgeScanResult> {
-  return apiPost<EdgeScanResult>("/api/research/edge/scan", payload);
+export function fetchEdgeScan(payload: EdgeScanPayload): Promise<JobStatus<EdgeScanResult>> {
+  return apiPost<JobStatus<EdgeScanResult>>("/api/research/edge/scan", payload);
 }
 
 export interface PooledEdgeScanResult {
@@ -171,12 +172,14 @@ export interface PooledEdgeScanStatus {
   result: PooledEdgeScanResult | null;
 }
 
-export function startPooledEdgeScan(payload: EdgeScanPayload): Promise<PooledEdgeScanStatus> {
-  return apiPost<PooledEdgeScanStatus>("/api/research/edge/pooled", payload);
+export function startPooledEdgeScan(
+  payload: EdgeScanPayload
+): Promise<JobStatus<PooledEdgeScanResult>> {
+  return apiPost<JobStatus<PooledEdgeScanResult>>("/api/research/edge/pooled", payload);
 }
 
-export function fetchPooledEdgeScanStatus(): Promise<PooledEdgeScanStatus> {
-  return apiGet<PooledEdgeScanStatus>("/api/research/edge/pooled");
+export function fetchPooledEdgeScanStatus(): Promise<JobListResponse> {
+  return apiGet<JobListResponse>("/api/research/edge/pooled");
 }
 
 export interface BarrierScanRow {
@@ -216,8 +219,10 @@ export interface BarrierScanPayload {
   window_days: number;
 }
 
-export function fetchBarrierScan(payload: BarrierScanPayload): Promise<BarrierScanResult> {
-  return apiPost<BarrierScanResult>("/api/research/edge/barriers", payload);
+export function fetchBarrierScan(
+  payload: BarrierScanPayload
+): Promise<JobStatus<BarrierScanResult>> {
+  return apiPost<JobStatus<BarrierScanResult>>("/api/research/edge/barriers", payload);
 }
 
 export interface CaptureStats {
@@ -266,8 +271,8 @@ export interface CapturePayload {
   slippage_pips: string;
 }
 
-export function fetchCaptureScan(payload: CapturePayload): Promise<CaptureResult> {
-  return apiPost<CaptureResult>("/api/research/capture", payload);
+export function fetchCaptureScan(payload: CapturePayload): Promise<JobStatus<CaptureResult>> {
+  return apiPost<JobStatus<CaptureResult>>("/api/research/capture", payload);
 }
 
 export interface CrossStats {
@@ -303,8 +308,8 @@ export interface CrossScanPayload {
   window_days: number;
 }
 
-export function fetchCrossScan(payload: CrossScanPayload): Promise<CrossScanResult> {
-  return apiPost<CrossScanResult>("/api/research/cross/scan", payload);
+export function fetchCrossScan(payload: CrossScanPayload): Promise<JobStatus<CrossScanResult>> {
+  return apiPost<JobStatus<CrossScanResult>>("/api/research/cross/scan", payload);
 }
 
 export interface TriangularCaptureStats {
@@ -349,8 +354,8 @@ export interface TriangularCapturePayload {
 
 export function fetchTriangularCapture(
   payload: TriangularCapturePayload
-): Promise<TriangularCaptureResult> {
-  return apiPost<TriangularCaptureResult>("/api/research/triangular/capture", payload);
+): Promise<JobStatus<TriangularCaptureResult>> {
+  return apiPost<JobStatus<TriangularCaptureResult>>("/api/research/triangular/capture", payload);
 }
 
 export interface BookRecorderRuntime {
@@ -434,6 +439,8 @@ export interface DirectionScanPayload {
   window_days: number;
 }
 
-export function fetchDirectionScan(payload: DirectionScanPayload): Promise<DirectionScanResult> {
-  return apiPost<DirectionScanResult>("/api/research/directions/scan", payload);
+export function fetchDirectionScan(
+  payload: DirectionScanPayload
+): Promise<JobStatus<DirectionScanResult>> {
+  return apiPost<JobStatus<DirectionScanResult>>("/api/research/directions/scan", payload);
 }

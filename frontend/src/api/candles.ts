@@ -1,4 +1,5 @@
 import { apiGet, apiPost } from "./client";
+import type { JobStatus } from "./jobs";
 
 export interface CandleSyncReport {
   instrument: string;
@@ -77,14 +78,14 @@ export function syncCandles(payload: {
   instrument?: string;
   days?: number;
   repair?: boolean;
-}): Promise<CandleSyncResult> {
-  return apiPost<CandleSyncResult>("/api/candles/sync", payload);
+}): Promise<JobStatus<CandleSyncResult>> {
+  return apiPost<JobStatus<CandleSyncResult>>("/api/candles/sync", payload);
 }
 
 export function fetchCandleBackfill(): Promise<CandleBackfillStatus> {
   return apiGet<CandleBackfillStatus>("/api/candles/backfill");
 }
 
-export function startCandleBackfill(): Promise<CandleBackfillStatus> {
-  return apiPost<CandleBackfillStatus>("/api/candles/backfill", {});
+export function startCandleBackfill(): Promise<JobStatus<CandleBackfillStatus>> {
+  return apiPost<JobStatus<CandleBackfillStatus>>("/api/candles/backfill", {});
 }

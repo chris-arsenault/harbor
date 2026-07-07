@@ -80,19 +80,22 @@ function requestUrl(input: FetchInput): string {
   return input instanceof URL ? input.toString() : input.url;
 }
 
-function fetchResponse(input: FetchInput) {
+function fetchResponse(input: FetchInput, init?: RequestInit) {
   const url = requestUrl(input);
   if (url.startsWith("/api/candles/backfill")) {
+    if (init?.method === "POST") {
+      return json(jobStatus("candles.backfill", backfillStatus, "backfill-job"));
+    }
     return json(backfillStatus);
   }
   if (url.startsWith("/api/candles/sync")) {
-    return json({
-      status: "completed",
-      days: 180,
-      reports: [
-        { instrument: "GBP_USD", imported: 500, candle_count: 70000, from: null, to: null },
-      ],
-    });
+    return json(jobStatus("candles.sync", syncResult, "sync-job"));
+  }
+  if (url === "/api/jobs/backfill-job") {
+    return json(jobStatus("candles.backfill", backfillStatus, "backfill-job"));
+  }
+  if (url === "/api/jobs/sync-job") {
+    return json(jobStatus("candles.sync", syncResult, "sync-job"));
   }
   if (url.startsWith("/api/candles/source")) {
     return json(sourceStatus);
@@ -103,6 +106,35 @@ function fetchResponse(input: FetchInput) {
 function json(payload: unknown) {
   return Promise.resolve(new Response(JSON.stringify(payload), { status: 200 }));
 }
+
+function jobStatus(kind: string, result: unknown, jobId: string) {
+  return {
+    job_id: jobId,
+    kind,
+    status: "succeeded",
+    priority: 0,
+    dedupe_key: null,
+    params: {},
+    progress: { stage: "completed" },
+    result,
+    error: null,
+    resources: { elapsed_ms: 50, cpu_seconds: 0.01, rss_mb: 128, peak_rss_mb: 130 },
+    created_by: null,
+    worker_id: "test-worker",
+    related_type: null,
+    related_id: null,
+    created_at: "2026-07-03T10:00:00+00:00",
+    started_at: "2026-07-03T10:00:00+00:00",
+    finished_at: "2026-07-03T10:00:01+00:00",
+    updated_at: "2026-07-03T10:00:01+00:00",
+  };
+}
+
+const syncResult = {
+  status: "completed",
+  days: 180,
+  reports: [{ instrument: "GBP_USD", imported: 500, candle_count: 70000, from: null, to: null }],
+};
 
 const sourceStatus = {
   instrument: "GBP_USD",

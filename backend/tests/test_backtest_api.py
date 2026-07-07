@@ -32,7 +32,9 @@ def test_post_backtests_starts_backtest_through_injected_service() -> None:
     response = client.post("/api/backtests", json={"instrument": "EUR_USD", "candles": []})
 
     assert response.status_code == 200
-    assert response.json() == service.results[42]
+    assert response.json()["kind"] == "backtest.run"
+    assert response.json()["status"] == "succeeded"
+    assert response.json()["result"] == service.results[42]
     assert service.started_payloads == [{"instrument": "EUR_USD", "candles": []}]
 
 

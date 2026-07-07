@@ -13,7 +13,18 @@ test("runs H108-H112 direction scan and renders data-gated rows", async () => {
   const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
     const url = requestUrl(input);
     if (url.startsWith("/api/research/directions/scan")) {
-      return Promise.resolve(new Response(JSON.stringify(directionResult), { status: 200 }));
+      return Promise.resolve(
+        new Response(JSON.stringify(jobStatus("research.direction_scan", directionResult)), {
+          status: 200,
+        })
+      );
+    }
+    if (url === "/api/jobs/job-1") {
+      return Promise.resolve(
+        new Response(JSON.stringify(jobStatus("research.direction_scan", directionResult)), {
+          status: 200,
+        })
+      );
     }
     return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
   });
@@ -55,6 +66,29 @@ function renderWithClient(ui: React.ReactElement) {
 function requestUrl(input: string | URL | Request): string {
   if (typeof input === "string") return input;
   return input instanceof URL ? input.toString() : input.url;
+}
+
+function jobStatus(kind: string, result: unknown) {
+  return {
+    job_id: "job-1",
+    kind,
+    status: "succeeded",
+    priority: 0,
+    dedupe_key: null,
+    params: {},
+    progress: { stage: "completed" },
+    result,
+    error: null,
+    resources: { elapsed_ms: 50, cpu_seconds: 0.01, rss_mb: 128, peak_rss_mb: 130 },
+    created_by: null,
+    worker_id: "test-worker",
+    related_type: null,
+    related_id: null,
+    created_at: "2026-07-03T10:00:00+00:00",
+    started_at: "2026-07-03T10:00:00+00:00",
+    finished_at: "2026-07-03T10:00:01+00:00",
+    updated_at: "2026-07-03T10:00:01+00:00",
+  };
 }
 
 const directionResult = {

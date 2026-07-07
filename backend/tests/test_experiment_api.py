@@ -54,9 +54,13 @@ def test_experiment_collection_routes_orchestrate_backtests_and_tuning() -> None
     )
 
     assert listed_backtests.json()["runs"][0]["run_id"] == 42
-    assert started_backtest.json()["run_id"] == 43
+    assert started_backtest.json()["kind"] == "backtest.run"
+    assert started_backtest.json()["status"] == "succeeded"
+    assert started_backtest.json()["result"]["run_id"] == 43
     assert listed_studies.json()["studies"][0]["best_trial_id"] == 9
-    assert started_study.json()["best_trial_history"][0]["trial_no"] == 0
+    assert started_study.json()["kind"] == "optimization.run"
+    assert started_study.json()["status"] == "succeeded"
+    assert started_study.json()["result"]["best_trial_history"][0]["trial_no"] == 0
     assert backtests.started_payloads[0]["source"] == "persisted_candles"
     assert optimizer.started_payloads[0]["optimizer_config"]["trial_count"] == 2
     assert product.calls == [("backtests", 5), ("studies", 4)]
@@ -78,7 +82,9 @@ def test_candle_source_routes_report_coverage_and_import_historical_data() -> No
     imported = client.post("/api/candles/import", json={"instrument": "EUR_USD", "count": 500})
 
     assert status.json()["coverage"]["candle_count"] == 0
-    assert imported.json()["imported_count"] == 500
+    assert imported.json()["kind"] == "candles.import"
+    assert imported.json()["status"] == "succeeded"
+    assert imported.json()["result"]["imported_count"] == 500
     assert source.import_payloads == [{"instrument": "EUR_USD", "count": 500}]
 
 
@@ -99,8 +105,10 @@ def test_candle_source_routes_accept_research_universe_import() -> None:
         json={"instrument": "research_universe", "instruments": ["GBP_USD", "USD_JPY"], "count": 2},
     )
 
-    assert imported.json()["instrument"] == "research_universe"
-    assert imported.json()["imported_count"] == 4
+    assert imported.json()["kind"] == "candles.import"
+    assert imported.json()["status"] == "succeeded"
+    assert imported.json()["result"]["instrument"] == "research_universe"
+    assert imported.json()["result"]["imported_count"] == 4
     assert source.import_payloads == [
         {"instrument": "research_universe", "instruments": ["GBP_USD", "USD_JPY"], "count": 2}
     ]

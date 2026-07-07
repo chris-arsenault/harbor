@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import {
@@ -28,6 +28,9 @@ import {
   updateConfig,
 } from "./client";
 import { fetchCandleBackfill, startCandleBackfill, syncCandles } from "./candles";
+import { fetchJobs } from "./jobs";
+import type { JobListResponse, JobStatus } from "./jobs";
+import { activeJob, JOB_POLL_MS, useJobMutation, waitForJobResult } from "./jobMutations";
 import {
   fetchBarrierScan,
   fetchBookRecorderStatus,
@@ -40,6 +43,7 @@ import {
   fetchTriangularCapture,
   startPooledEdgeScan,
 } from "./research";
+import type { PooledEdgeScanResult } from "./research";
 import { createLiveConnection, liveWebSocketUrl } from "./live";
 import type { FlattenResult, OptimizationStartPayload, WebSocketEnvelope } from "./types";
 
@@ -118,9 +122,13 @@ export function useOptimizationStudiesQuery(params: { limit?: number } = {}) {
 }
 
 export function useOptimizationPreflightQuery(payload: OptimizationStartPayload, enabled: boolean) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ["optimization-preflight", payload],
-    queryFn: () => preflightOptimization(payload),
+    queryFn: async () => {
+      const job = await preflightOptimization(payload);
+      return await waitForJobResult(job, queryClient);
+    },
     enabled,
     staleTime: 60_000,
   });
@@ -141,9 +149,7 @@ export function useLabStudyQuery(studyId: number | null) {
 }
 
 export function useDirectionScanMutation() {
-  return useMutation({
-    mutationFn: fetchDirectionScan,
-  });
+  return useJobMutation(fetchDirectionScan);
 }
 
 export function useEdgeStudyQuery(instrument: string, enabled: boolean, horizon?: number) {
@@ -155,51 +161,44 @@ export function useEdgeStudyQuery(instrument: string, enabled: boolean, horizon?
 }
 
 export function useEdgeScanMutation() {
-  return useMutation({
-    mutationFn: fetchEdgeScan,
-  });
+  return useJobMutation(fetchEdgeScan);
 }
 
 export function useCaptureScanMutation() {
-  return useMutation({
-    mutationFn: fetchCaptureScan,
-  });
+  return useJobMutation(fetchCaptureScan);
 }
 
 export function useStartPooledEdgeScanMutation() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: startPooledEdgeScan,
-    onSuccess: (status) => {
-      queryClient.setQueryData(["pooled-edge-scan-status"], status);
+  return useJobMutation(startPooledEdgeScan, {
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["pooled-edge-scan-status"] });
+      await queryClient.invalidateQueries({ queryKey: ["jobs"] });
     },
   });
 }
 
 export function usePooledEdgeScanStatusQuery() {
-  return useQuery({
+  return useQuery<JobStatus<PooledEdgeScanResult> | null>({
     queryKey: ["pooled-edge-scan-status"],
-    queryFn: fetchPooledEdgeScanStatus,
-    refetchInterval: (query) => (query.state.data?.status === "running" ? 3_000 : false),
+    queryFn: async () =>
+      ((await fetchPooledEdgeScanStatus()).jobs[0] as
+        | JobStatus<PooledEdgeScanResult>
+        | undefined) ?? null,
+    refetchInterval: (query) => (activeJob(query.state.data?.status) ? 3_000 : false),
   });
 }
 
 export function useBarrierScanMutation() {
-  return useMutation({
-    mutationFn: fetchBarrierScan,
-  });
+  return useJobMutation(fetchBarrierScan);
 }
 
 export function useCrossScanMutation() {
-  return useMutation({
-    mutationFn: fetchCrossScan,
-  });
+  return useJobMutation(fetchCrossScan);
 }
 
 export function useTriangularCaptureMutation() {
-  return useMutation({
-    mutationFn: fetchTriangularCapture,
-  });
+  return useJobMutation(fetchTriangularCapture);
 }
 
 export function useBookRecorderStatusQuery() {
@@ -207,6 +206,17 @@ export function useBookRecorderStatusQuery() {
     queryKey: ["book-recorder-status"],
     queryFn: fetchBookRecorderStatus,
     refetchInterval: 30_000,
+  });
+}
+
+export function useJobsOverviewQuery(
+  params: { limit?: number; status?: string; kind?: string } = {}
+) {
+  return useQuery<JobListResponse>({
+    queryKey: ["jobs", params],
+    queryFn: () => fetchJobs(params),
+    refetchInterval: (query) =>
+      query.state.data?.jobs.some((job) => activeJob(job.status)) ? JOB_POLL_MS : 10_000,
   });
 }
 
@@ -233,8 +243,7 @@ export function useConfigQuery() {
 
 export function useStartOptimizationMutation() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: startOptimization,
+  return useJobMutation(startOptimization, {
     onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: ["optimization-studies"] });
       if (result.study_id !== null) {
@@ -247,8 +256,7 @@ export function useStartOptimizationMutation() {
 
 export function useCandleSyncMutation() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: syncCandles,
+  return useJobMutation(syncCandles, {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["candle-source"] });
       await queryClient.invalidateQueries({ queryKey: ["candles"] });
@@ -266,19 +274,18 @@ export function useCandleBackfillQuery() {
 
 export function useStartCandleBackfillMutation() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: startCandleBackfill,
+  return useJobMutation(startCandleBackfill, {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["candle-backfill"] });
       await queryClient.invalidateQueries({ queryKey: ["candle-source"] });
+      await queryClient.invalidateQueries({ queryKey: ["jobs"] });
     },
   });
 }
 
 export function useImportHistoricalCandlesMutation() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: importHistoricalCandles,
+  return useJobMutation(importHistoricalCandles, {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["candle-source"] });
       await queryClient.invalidateQueries({ queryKey: ["candles"] });
@@ -289,8 +296,7 @@ export function useImportHistoricalCandlesMutation() {
 
 export function useStartBacktestMutation() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: startBacktest,
+  return useJobMutation(startBacktest, {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["backtest-runs"] });
     },
@@ -298,27 +304,61 @@ export function useStartBacktestMutation() {
 }
 
 export function useUpdateConfigMutation() {
-  return useMutation({ mutationFn: updateConfig });
+  const queryClient = useQueryClient();
+  return useJobMutation(updateConfig, {
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["config"] });
+    },
+  });
 }
 
 export function useCreatePaperVariantMutation() {
-  return useMutation({ mutationFn: createPaperVariant });
+  const queryClient = useQueryClient();
+  return useJobMutation(createPaperVariant, {
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["variants"] });
+      await queryClient.invalidateQueries({ queryKey: ["lab-study"] });
+    },
+  });
 }
 
 export function useRetirePaperVariantMutation() {
-  return useMutation({ mutationFn: retirePaperVariant });
+  const queryClient = useQueryClient();
+  return useJobMutation(retirePaperVariant, {
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["variants"] });
+      await queryClient.invalidateQueries({ queryKey: ["lab-study"] });
+    },
+  });
 }
 
 export function usePromoteVariantMutation() {
-  return useMutation({ mutationFn: promoteVariant });
+  const queryClient = useQueryClient();
+  return useJobMutation(promoteVariant, {
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["variants"] });
+      await queryClient.invalidateQueries({ queryKey: ["status"] });
+    },
+  });
 }
 
 export function useSetTradingEnabledMutation() {
-  return useMutation({ mutationFn: setTradingEnabled });
+  const queryClient = useQueryClient();
+  return useJobMutation(setTradingEnabled, {
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["status"] });
+    },
+  });
 }
 
 export function useFlattenNowMutation() {
-  return useMutation({ mutationFn: flattenNow });
+  const queryClient = useQueryClient();
+  return useJobMutation(flattenNow, {
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["status"] });
+      await queryClient.invalidateQueries({ queryKey: ["trades"] });
+    },
+  });
 }
 
 export interface PracticeControls {

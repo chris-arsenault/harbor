@@ -17,6 +17,8 @@ EXPECTED_TABLES = {
     "equity_snapshots",
     "events",
     "fvgs",
+    "job_events",
+    "jobs",
     "opt_studies",
     "opt_trials",
     "sessions",
@@ -42,6 +44,7 @@ EXPECTED_CONSTRAINTS = {
     "ck_trades_trades_side_check",
     "ck_variants_variants_status_check",
     "ck_book_snapshots_book_type_check",
+    "ck_jobs_jobs_status_check",
 }
 
 
@@ -55,7 +58,7 @@ def test_migrations_apply_to_empty_postgres(postgres_url: str) -> None:
         )
     )
 
-    assert rows == [("0006_orderbook_positionbook",)]
+    assert rows == [("0007_persisted_jobs",)]
 
 
 def test_expected_tables_and_constraints_exist(postgres_url: str) -> None:

@@ -9,7 +9,8 @@ export function useBacktestPageState(
 ) {
   const [explicitSelectedRunId, setExplicitSelectedRunId] = useState<number | null>(null);
   const latestRunId = runsQuery.data?.runs[0]?.run_id ?? null;
-  const selectedRunId = explicitSelectedRunId ?? latestRunId;
+  const completedRunId = startBacktestMutation.data?.run_id ?? null;
+  const selectedRunId = explicitSelectedRunId ?? completedRunId ?? latestRunId;
   const selectedRunQuery = useBacktestRunQuery(selectedRunId);
 
   return {
@@ -19,14 +20,7 @@ export function useBacktestPageState(
     selectedRunError: firstErrorMessage(selectedRunQuery.error),
     startPending: startBacktestMutation.isPending,
     startError: firstErrorMessage(startBacktestMutation.error),
-    startBacktest: (payload: BacktestStartPayload) =>
-      startBacktestMutation.mutate(payload, {
-        onSuccess: (run) => {
-          if (run.run_id !== null) {
-            setExplicitSelectedRunId(run.run_id);
-          }
-        },
-      }),
+    startBacktest: (payload: BacktestStartPayload) => startBacktestMutation.mutate(payload),
     selectRun: setExplicitSelectedRunId,
   };
 }
