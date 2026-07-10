@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harbor_bot.execution.models import BrokerOrder, ExecutionSignal, PracticeExecutionConfig
 from harbor_bot.feed.candles import ClosedCandle
+from harbor_bot.instruments import default_instrument_rules
 from harbor_bot.notifier.models import NotificationEvent
 from harbor_bot.oanda.types import ClientExtensions, MarketOrderRequest, OrderCreateResult
 from harbor_bot.optimizer.config import apply_params_to_strategy_config
@@ -97,6 +98,13 @@ class PracticeExecutionService:
                 self._base_strategy_config,
                 dict(promoted["params"]),
             )
+            if candle.instrument != config.instrument:
+                return PracticeExecutionResult(skipped_reason="instrument_mismatch")
+            instrument_rules = (
+                self._instrument_rules
+                if self._instrument_rules.instrument == config.instrument
+                else default_instrument_rules(config.instrument)
+            )
             runtime = self._runtime_for(
                 variant_id=int(promoted["id"]),
                 params=dict(promoted["params"]),
@@ -106,6 +114,7 @@ class PracticeExecutionService:
                 candle,
                 runtime=runtime,
                 config=config,
+                instrument_rules=instrument_rules,
             )
             if resolved_risk_context is None:
                 return PracticeExecutionResult(skipped_reason="missing_risk_context")
@@ -115,7 +124,7 @@ class PracticeExecutionService:
                     candle,
                     has_open_position=bool(open_trades),
                     config=config,
-                    instrument_rules=self._instrument_rules,
+                    instrument_rules=instrument_rules,
                     risk_context=resolved_risk_context,
                     strategy_evaluator=self._strategy_evaluator,
                 )
@@ -127,7 +136,7 @@ class PracticeExecutionService:
                     candle_index=candle_index,
                     session_levels=session_levels,
                     config=config,
-                    instrument_rules=self._instrument_rules,
+                    instrument_rules=instrument_rules,
                     risk_context=resolved_risk_context,
                 )
 
@@ -215,11 +224,12 @@ class PracticeExecutionService:
         *,
         runtime: "_PracticeStrategyRuntime",
         config: StrategyConfig,
+        instrument_rules: InstrumentRules,
     ) -> RiskContext | None:
         account = await self._oanda.get_account_summary()
         trading_date = trading_date_for_candle(candle, config)
         runtime.ensure_day(trading_date=trading_date, nav=account.nav)
-        spread_pips = _spread_pips(candle, self._instrument_rules)
+        spread_pips = _spread_pips(candle, instrument_rules)
         if spread_pips is None:
             # Without a real spread, fail entries closed via the spread guard
             # rather than silently treating spread as zero.

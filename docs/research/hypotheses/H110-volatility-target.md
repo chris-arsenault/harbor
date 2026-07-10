@@ -1,6 +1,6 @@
 # H110 — Forecast volatility/range instead of direction
 
-- Status: active / exploratory probe implemented
+- Status: accepted-for-forecast-forward-test / risk model only
 - Algorithm: `range_forecast_probe`
 
 ## Hypothesis
@@ -36,3 +36,17 @@ predicted high-range days.
 Promote only if the range forecast has stable explanatory power and materially
 improves either drawdown control, position sizing, or execution filtering in a
 later strategy gate.
+
+## Evidence and scope decision
+
+The 2026-07-02 expanding-window run produced 456 out-of-sample forecasts per
+instrument. Seven of eight pairs had prediction/realized-range correlations of
+roughly 0.42–0.52; GBP_USD was lower at roughly 0.23. This is strong enough to
+forward-score as a volatility forecast, but it is not evidence of positive
+directional returns.
+
+The displayed correlation t-statistics use ordinary IID Pearson inference and
+the original `candidate` label used only an absolute-correlation threshold.
+Forward validation must therefore compare forecast loss against lagged-range
+and EWMA baselines, use HAC or block-bootstrap uncertainty, and compute any
+high-range threshold from information available before the forecast date.

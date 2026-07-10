@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from harbor_bot.backtester.fills import (
     OpenBacktestPosition,
+    force_close_position,
     simulate_bracket_exit,
     simulate_exit,
 )
@@ -186,6 +187,33 @@ def test_partial_runner_banks_partial_then_runner_hits_target() -> None:
     assert trade.exit_reason == "runner_target"
     assert breakeven is not None
     assert trade.pnl > breakeven.pnl  # letting the runner reach target beats a flat runner
+
+
+def test_forced_close_preserves_bank_and_closes_only_partial_runner_remainder() -> None:
+    position = _long(stop="1.09800", target="1.10400")
+    partial_candle = _candle(0, high="1.10210", low="1.10050", close="1.10150")
+    position, trade = simulate_exit(
+        position,
+        candle=partial_candle,
+        strategy_config=_partial_config(),
+        backtest_config=CONFIG,
+        instrument_rules=_rules(),
+        recent_candles=[partial_candle],
+    )
+    assert trade is None
+    assert position.partial_realized is not None
+
+    forced = force_close_position(
+        position,
+        candle=_candle(1, high="1.10160", low="1.10140", close="1.10150"),
+        config=CONFIG,
+        instrument_rules=_rules(),
+        reason="end_of_data",
+    )
+
+    assert forced.exit_reason == "end_of_data"
+    assert forced.pnl > position.partial_realized
+    assert forced.pnl < Decimal("20")
 
 
 def _run_sequence(position: OpenBacktestPosition, candles: list[ClosedCandle], config):

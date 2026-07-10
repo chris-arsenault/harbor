@@ -15,14 +15,18 @@ class ClosedCandle:
     c: Decimal
     volume: int
     complete: bool = True
-    # Optional bid/ask extremes for honest fill detection (ADR 0006). When absent,
-    # the backtester falls back to midpoint OHLC. Longs exit on the bid, shorts on the ask.
+    # Optional bid/ask prices for honest execution and fill detection (ADR 0006).
+    # Legacy rows may contain only extremes; absent components fall back to midpoint OHLC.
     bid_h: Decimal | None = None
     bid_low: Decimal | None = None
     bid_c: Decimal | None = None
     ask_h: Decimal | None = None
     ask_low: Decimal | None = None
     ask_c: Decimal | None = None
+    # Added after the original optional fields to preserve positional
+    # compatibility for callers constructed against the legacy dataclass.
+    bid_o: Decimal | None = None
+    ask_o: Decimal | None = None
 
 
 @dataclass
@@ -33,9 +37,11 @@ class _OpenCandle:
     h: Decimal
     low: Decimal
     c: Decimal
+    bid_o: Decimal
     bid_h: Decimal
     bid_low: Decimal
     bid_c: Decimal
+    ask_o: Decimal
     ask_h: Decimal
     ask_low: Decimal
     ask_c: Decimal
@@ -57,9 +63,11 @@ class _OpenCandle:
             h=midpoint,
             low=midpoint,
             c=midpoint,
+            bid_o=bid,
             bid_h=bid,
             bid_low=bid,
             bid_c=bid,
+            ask_o=ask,
             ask_h=ask,
             ask_low=ask,
             ask_c=ask,
@@ -87,9 +95,11 @@ class _OpenCandle:
             low=self.low,
             c=self.c,
             volume=self.volume,
+            bid_o=self.bid_o,
             bid_h=self.bid_h,
             bid_low=self.bid_low,
             bid_c=self.bid_c,
+            ask_o=self.ask_o,
             ask_h=self.ask_h,
             ask_low=self.ask_low,
             ask_c=self.ask_c,

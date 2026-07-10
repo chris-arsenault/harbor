@@ -42,6 +42,9 @@ class HistoricalCandle:
     ask_h: Decimal | None = None
     ask_low: Decimal | None = None
     ask_c: Decimal | None = None
+    # Appended to retain positional compatibility with the pre-OHLC shape.
+    bid_o: Decimal | None = None
+    ask_o: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -221,9 +224,11 @@ def parse_historical_candles(payload: dict[str, Any]) -> list[HistoricalCandle]:
                 c=_decimal(mid["c"]),
                 volume=int(candle["volume"]),
                 complete=bool(candle["complete"]),
+                bid_o=_optional_ohlc(bid, "o"),
                 bid_h=_optional_ohlc(bid, "h"),
                 bid_low=_optional_ohlc(bid, "l"),
                 bid_c=_optional_ohlc(bid, "c"),
+                ask_o=_optional_ohlc(ask, "o"),
                 ask_h=_optional_ohlc(ask, "h"),
                 ask_low=_optional_ohlc(ask, "l"),
                 ask_c=_optional_ohlc(ask, "c"),

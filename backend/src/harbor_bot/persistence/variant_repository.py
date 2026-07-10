@@ -263,12 +263,21 @@ async def promote_paper_variant(
     variant_id: int,
     trading_enabled: bool = False,
     open_broker_trade_count: int = 0,
+    min_trades: int,
+    min_calendar_days: int,
+    require_positive_pnl: bool,
 ) -> bool:
     if trading_enabled:
         msg = "cannot promote a practice variant while trading is enabled"
         raise ValueError(msg)
     if open_broker_trade_count > 0:
         msg = "cannot promote a practice variant while open broker trades exist"
+        raise ValueError(msg)
+    if min_trades < 0:
+        msg = "promotion min_trades cannot be negative"
+        raise ValueError(msg)
+    if min_calendar_days < 0:
+        msg = "promotion min_calendar_days cannot be negative"
         raise ValueError(msg)
 
     async with transaction(engine) as connection:
@@ -284,6 +293,43 @@ async def promote_paper_variant(
             raise ValueError(msg)
         if variant["status"] not in {"paper", "promoted"}:
             msg = f"cannot promote variant with status {variant['status']}"
+            raise ValueError(msg)
+        if variant["status"] == "promoted":
+            return True
+
+        evidence_result = await connection.execute(
+            select(
+                func.count(variant_trades.c.id).label("trade_count"),
+                func.min(variant_trades.c.recorded_ts).label("first_recorded_ts"),
+                func.max(variant_trades.c.recorded_ts).label("last_recorded_ts"),
+                func.coalesce(func.sum(variant_trades.c.pnl), Decimal("0")).label("net_pnl"),
+            ).where(variant_trades.c.variant_id == variant_id)
+        )
+        evidence = evidence_result.mappings().one()
+        trade_count = int(evidence["trade_count"])
+        if trade_count < min_trades:
+            msg = (
+                "cannot promote without sufficient forward trades: "
+                f"{trade_count} observed, {min_trades} required"
+            )
+            raise ValueError(msg)
+
+        first_recorded_ts = evidence["first_recorded_ts"]
+        last_recorded_ts = evidence["last_recorded_ts"]
+        calendar_days = (
+            (last_recorded_ts.date() - first_recorded_ts.date()).days
+            if first_recorded_ts is not None and last_recorded_ts is not None
+            else 0
+        )
+        if calendar_days < min_calendar_days:
+            msg = (
+                "cannot promote without sufficient elapsed forward evidence: "
+                f"{calendar_days} calendar days observed, {min_calendar_days} required"
+            )
+            raise ValueError(msg)
+        net_pnl = Decimal(str(evidence["net_pnl"]))
+        if require_positive_pnl and net_pnl <= 0:
+            msg = f"cannot promote without positive forward net P&L: observed {net_pnl}"
             raise ValueError(msg)
 
         await connection.execute(
@@ -381,10 +427,11 @@ async def list_variant_trades(
             variant_trades.c.exit_reason,
         )
         .where(*conditions)
-        .order_by(variant_trades.c.exit_ts, variant_trades.c.id)
+        .order_by(variant_trades.c.exit_ts.desc(), variant_trades.c.id.desc())
         .limit(limit)
     )
-    return tuple(_variant_trade_from_row(row) for row in result.mappings())
+    newest_first = tuple(_variant_trade_from_row(row) for row in result.mappings())
+    return tuple(reversed(newest_first))
 
 
 def derive_equity_curve(
@@ -466,8 +513,8 @@ def compute_leaderboard_rows(
     ranked = sorted(
         rows,
         key=lambda item: (
-            item[2],
             item[1].live_forward_score,
+            item[2],
             item[3],
             Decimal(-item[0].id),
         ),

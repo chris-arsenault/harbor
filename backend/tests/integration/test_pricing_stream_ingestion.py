@@ -25,6 +25,15 @@ def test_pricing_stream_ingestion_persists_only_closed_m1_candles(
 
 async def _assert_pricing_stream_ingestion(postgres_url: str) -> None:
     engine = create_engine(Settings(DATABASE_URL=postgres_url))
+    transitions: list[tuple[datetime, datetime]] = []
+    observed_prices: list[datetime] = []
+
+    async def on_transition(candle: object, frame: PriceFrame) -> None:
+        transitions.append((candle.ts, frame.time))  # type: ignore[attr-defined]
+
+    async def on_price(frame: PriceFrame) -> None:
+        observed_prices.append(frame.time)
+
     try:
         persisted = await ingest_pricing_stream(
             engine=engine,
@@ -33,6 +42,8 @@ async def _assert_pricing_stream_ingestion(postgres_url: str) -> None:
             heartbeat_timeout_seconds=20.0,
             reconnect_attempts=[{"attempt": 1, "delay_seconds": 1.0}],
             event_ts=datetime(2026, 1, 15, 14, 29, 59, tzinfo=UTC),
+            on_candle_transition=on_transition,
+            on_price_frame=on_price,
         )
 
         async with engine.connect() as connection:
@@ -40,6 +51,17 @@ async def _assert_pricing_stream_ingestion(postgres_url: str) -> None:
             events = await list_events(connection)
 
         assert persisted == 1
+        assert transitions == [
+            (
+                datetime(2026, 1, 15, 14, 30, tzinfo=UTC),
+                datetime(2026, 1, 15, 14, 31, tzinfo=UTC),
+            )
+        ]
+        assert observed_prices == [
+            datetime(2026, 1, 15, 14, 30, 5, tzinfo=UTC),
+            datetime(2026, 1, 15, 14, 30, 45, tzinfo=UTC),
+            datetime(2026, 1, 15, 14, 31, tzinfo=UTC),
+        ]
         assert candles == [
             {
                 "instrument": "EUR_USD",
@@ -50,10 +72,14 @@ async def _assert_pricing_stream_ingestion(postgres_url: str) -> None:
                 "c": Decimal("1.09060000"),
                 "volume": 2,
                 "complete": True,
-                "bid_h": None,
-                "bid_l": None,
-                "ask_h": None,
-                "ask_l": None,
+                "bid_o": Decimal("1.09010000"),
+                "bid_h": Decimal("1.09050000"),
+                "bid_l": Decimal("1.09010000"),
+                "bid_c": Decimal("1.09050000"),
+                "ask_o": Decimal("1.09020000"),
+                "ask_h": Decimal("1.09070000"),
+                "ask_l": Decimal("1.09020000"),
+                "ask_c": Decimal("1.09070000"),
             }
         ]
         assert [event["type"] for event in events] == [

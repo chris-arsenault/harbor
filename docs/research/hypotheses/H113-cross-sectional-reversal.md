@@ -1,6 +1,6 @@
 # H113 — Cross-sectional reversal, vol-scaled and tranched
 
-- Status: active / candidate strategy probe implemented
+- Status: active / weak; not eligible for paper promotion
 - Algorithm: `cs_reversal_20d_5d_tranched`
 
 ## Hypothesis
@@ -39,3 +39,16 @@ Promote to paper only if the daily-return series shows a positive mean with a
 significant t-stat over the 2-year backfill, is robust to dropping any single
 instrument, and survives a USD-factor neutralization check (the long/short legs
 must not reduce to a noisy USD bet).
+
+## Current evidence
+
+The 2026-07-02 run produced 477 daily portfolio observations, a 52.4% hit rate,
+a gross mean of 3.34 bps/day, and an IID t-statistic of 1.17. That fails the
+significance requirement above before spread, turnover, slippage, or financing.
+The construction was also selected after observing H100's negative momentum
+result on substantially the same history.
+
+H113 remains a challenger for a frozen confirmatory study. It must be rebuilt
+at the underlying-currency exposure level, execute on the next tradable
+bid/ask quote, use HAC or block-bootstrap inference, and pass cost stress,
+leave-one-currency-out, and currency-factor neutrality checks before paper use.

@@ -129,6 +129,9 @@ class LabService:
             variant_id=variant_id,
             trading_enabled=trading_enabled,
             open_broker_trade_count=open_broker_trade_count,
+            min_trades=self._paper_config.practice_promotion_min_trades,
+            min_calendar_days=self._paper_config.practice_promotion_min_calendar_days,
+            require_positive_pnl=(self._paper_config.practice_promotion_require_positive_pnl),
         )
         return LabActionResult(
             action="promote_practice_variant",

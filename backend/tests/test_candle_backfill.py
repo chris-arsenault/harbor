@@ -46,6 +46,61 @@ def test_backfill_plan_fetches_recent_tail_and_missing_historical_weekdays() -> 
     assert all(fetch.to_time > fetch.from_time for fetch in instrument.historical_fetches)
 
 
+def test_backfill_requires_explicitly_complete_daily_quality() -> None:
+    partial_day = date(2024, 7, 1)
+    complete_day = date(2024, 7, 2)
+    closed_holiday = date(2024, 7, 3)
+    plan = build_backfill_plan(
+        moment=NOW,
+        instruments=("EUR_USD",),
+        coverages={"EUR_USD": {"candle_count": 1, "from": NOW, "to": NOW}},
+        daily_coverages={
+            "EUR_USD": {
+                partial_day: {
+                    "expected": True,
+                    "expected_candle_count": 1440,
+                    "candle_count": 1,
+                    "continuous": True,
+                    "boundary_complete": False,
+                    "quality": "partial",
+                },
+                complete_day: {
+                    "expected": True,
+                    "expected_candle_count": 1440,
+                    "candle_count": 1440,
+                    "continuous": True,
+                    "boundary_complete": True,
+                    "quality": "complete",
+                },
+                closed_holiday: {
+                    "expected": False,
+                    "expected_candle_count": 0,
+                    "candle_count": 0,
+                    "quality": "market_closed",
+                },
+            }
+        },
+    )
+
+    instrument = plan.instruments[0]
+    assert partial_day in instrument.missing_days
+    assert complete_day in instrument.loaded_days
+    assert closed_holiday not in instrument.expected_days
+    assert closed_holiday not in instrument.missing_days
+
+
+def test_legacy_one_candle_day_is_not_loaded() -> None:
+    day = date(2024, 7, 1)
+    plan = build_backfill_plan(
+        moment=NOW,
+        instruments=("EUR_USD",),
+        coverages={"EUR_USD": {"candle_count": 1, "from": NOW, "to": NOW}},
+        daily_coverages={"EUR_USD": {day: {"candle_count": 1}}},
+    )
+
+    assert day in plan.instruments[0].missing_days
+
+
 def test_backfill_status_marks_completed_historical_months() -> None:
     plan = build_backfill_plan(
         moment=NOW,

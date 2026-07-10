@@ -54,22 +54,35 @@ class PaperForwardService:
             self._runtime_engines.clear()
             return ()
 
-        emitted = tuple(
-            trade
-            for instrument, instrument_variants in _variants_by_instrument(
-                variants,
-                default_instrument=self._base_strategy_config.instrument,
-            ).items()
-            for trade in self._run_instrument_batch(
-                instrument=instrument,
-                variants=instrument_variants,
-                candles=tuple(candle for candle in candle_batch if candle.instrument == instrument),
+        cached_before = dict(self._runtime_engines)
+        checkpoints = {
+            instrument: runtime_engine.checkpoint()
+            for instrument, (_, runtime_engine) in cached_before.items()
+        }
+        try:
+            emitted = tuple(
+                trade
+                for instrument, instrument_variants in _variants_by_instrument(
+                    variants,
+                    default_instrument=self._base_strategy_config.instrument,
+                ).items()
+                for trade in self._run_instrument_batch(
+                    instrument=instrument,
+                    variants=instrument_variants,
+                    candles=tuple(
+                        candle for candle in candle_batch if candle.instrument == instrument
+                    ),
+                )
             )
-        )
-        if not emitted:
-            return ()
+            if not emitted:
+                return ()
 
-        trade_ids = await self._repository.append_variant_trades(self._engine, emitted)
+            trade_ids = await self._repository.append_variant_trades(self._engine, emitted)
+        except Exception:
+            for instrument, (_, runtime_engine) in cached_before.items():
+                runtime_engine.rollback(checkpoints[instrument])
+            self._runtime_engines = cached_before
+            raise
         persisted = tuple(
             _trade_with_id(trade, trade_id)
             for trade, trade_id in zip(emitted, trade_ids, strict=True)
@@ -146,7 +159,10 @@ class PaperForwardService:
         signature = _variant_signature(instrument, variants)
         cached = self._runtime_engines.get(instrument)
         if cached is None or cached[0] != signature:
-            cached = (signature, ShadowPaperEngine(**engine_kwargs))
+            runtime_engine = ShadowPaperEngine(**engine_kwargs)
+            if cached is not None:
+                runtime_engine.restore(cached[1].snapshot(), strict=False)
+            cached = (signature, runtime_engine)
             self._runtime_engines[instrument] = cached
         return cached[1].run(candles)
 

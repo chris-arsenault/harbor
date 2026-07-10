@@ -1,8 +1,11 @@
 from collections.abc import Mapping
+from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from harbor_bot.config.models import ConfigUpdateRequest
 from harbor_bot.jobs.service import JobContext, JobService
+from harbor_bot.portfolio.workflow_service import FinancingPolicy, ImplementationEvidence
 from harbor_bot.research.service import DEFAULT_RESEARCH_WINDOW_DAYS
 
 
@@ -16,6 +19,7 @@ def register_default_job_handlers(
     lab_service: Any,
     config_service: Any,
     control_service: Any,
+    portfolio_workflow_service: Any,
 ) -> None:
     jobs.register(
         "candles.backfill",
@@ -102,6 +106,30 @@ def register_default_job_handlers(
     jobs.register(
         "control.flatten",
         lambda ctx, params: _control_flatten(ctx, params, service=control_service),
+    )
+    jobs.register(
+        "portfolio.h117.register",
+        lambda ctx, params: _portfolio_register(
+            ctx,
+            params,
+            service=portfolio_workflow_service,
+        ),
+    )
+    jobs.register(
+        "portfolio.h117.confirmation",
+        lambda ctx, params: _portfolio_confirmation(
+            ctx,
+            params,
+            service=portfolio_workflow_service,
+        ),
+    )
+    jobs.register(
+        "portfolio.h117.shadow_start",
+        lambda ctx, params: _portfolio_shadow_start(
+            ctx,
+            params,
+            service=portfolio_workflow_service,
+        ),
     )
 
 
@@ -282,6 +310,98 @@ async def _control_flatten(ctx: JobContext, params: Mapping[str, Any], *, servic
         reason=str(params.get("reason", "manual")),
         confirmation_token=str(params["confirmation_token"]),
     )
+
+
+async def _portfolio_register(
+    ctx: JobContext,
+    params: Mapping[str, Any],
+    *,
+    service: Any,
+) -> Any:
+    _require_service(service, "register_h117")
+    await ctx.progress(stage="portfolio.h117.register")
+    return await service.register_h117(actor=str(params["actor"]))
+
+
+async def _portfolio_confirmation(
+    ctx: JobContext,
+    params: Mapping[str, Any],
+    *,
+    service: Any,
+) -> Any:
+    _require_service(service, "run_h117_confirmation")
+    await ctx.progress(stage="portfolio.h117.confirmation", detail="loading frozen dataset")
+    return await service.run_h117_confirmation(
+        run_key=str(params["run_key"]),
+        start=_datetime(params["start"]),
+        end=_datetime(params["end"]),
+        financing_policy=_financing_policy(params),
+        implementation_evidence=_implementation_evidence(params),
+        initial_nav_home=Decimal(str(params.get("initial_nav_home", "100000"))),
+    )
+
+
+async def _portfolio_shadow_start(
+    ctx: JobContext,
+    params: Mapping[str, Any],
+    *,
+    service: Any,
+) -> Any:
+    _require_service(service, "start_h117_shadow")
+    await ctx.progress(stage="portfolio.h117.shadow_start")
+    return await service.start_h117_shadow(
+        research_run_id=int(params["research_run_id"]),
+        run_key=str(params["run_key"]),
+        history_start=_datetime(params["history_start"]),
+        financing_policy=_financing_policy(params),
+        actor=str(params["actor"]),
+        reason=str(params["reason"]),
+        initial_nav_home=Decimal(str(params.get("initial_nav_home", "100000"))),
+    )
+
+
+def _financing_policy(params: Mapping[str, Any]) -> FinancingPolicy:
+    raw = params["financing_policy"]
+    if not isinstance(raw, Mapping):
+        msg = "financing_policy must be a mapping"
+        raise ValueError(msg)
+    return FinancingPolicy(
+        source=str(raw["source"]),
+        tenor=str(raw["tenor"]),
+        admin_spread_bps=raw["admin_spread_bps"],
+        mode=str(raw.get("mode", "rate_proxy")),
+        max_staleness_days=int(raw.get("max_staleness_days", 7)),
+    )
+
+
+def _implementation_evidence(params: Mapping[str, Any]) -> ImplementationEvidence:
+    raw = params["implementation_evidence"]
+    if not isinstance(raw, Mapping):
+        msg = "implementation_evidence must be a mapping"
+        raise ValueError(msg)
+    findings = raw.get("unresolved_findings", ())
+    if not isinstance(findings, (list, tuple)):
+        msg = "implementation evidence unresolved_findings must be a list"
+        raise ValueError(msg)
+    passed = raw.get("passed")
+    if not isinstance(passed, bool):
+        msg = "implementation evidence passed must be a boolean"
+        raise ValueError(msg)
+    return ImplementationEvidence(
+        code_revision=str(raw["code_revision"]),
+        verification_command=str(raw["verification_command"]),
+        passed=passed,
+        recorded_at=_datetime(raw["recorded_at"]),
+        unresolved_findings=tuple(str(item) for item in findings),
+    )
+
+
+def _datetime(value: Any) -> datetime:
+    parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        msg = "portfolio workflow timestamps must be timezone-aware"
+        raise ValueError(msg)
+    return parsed
 
 
 def _require_service(service: Any, method: str) -> None:

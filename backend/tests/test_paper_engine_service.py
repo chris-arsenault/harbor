@@ -3,6 +3,8 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+import pytest
+
 from harbor_bot.config.defaults import load_default_config
 from harbor_bot.feed.candles import ClosedCandle
 from harbor_bot.paper_engine.models import PaperEngineConfig, PaperVariant, VariantTrade
@@ -132,6 +134,56 @@ def test_paper_forward_service_returns_empty_without_active_variants() -> None:
     assert event_repository.events == []
 
 
+def test_paper_forward_service_rolls_runtime_back_when_trade_persistence_fails() -> None:
+    repository = FakeVariantRepository(
+        (PaperVariant(id=1, label="trial-1", params={}, source_trial_id=1),)
+    )
+    service = PaperForwardService(
+        engine=FakeEngine(),
+        base_strategy_config=strategy_config_from_defaults(load_default_config()),
+        instrument_rules=_rules(),
+        paper_config=PaperEngineConfig(),
+        repository=repository,
+        event_repository=FakeEventRepository(),
+        strategy_evaluator=_entry_evaluator,
+    )
+    first, second = _trade_candles()
+    assert run(service.run_closed_candles((first,))) == ()
+    repository.fail_writes = True
+
+    with pytest.raises(RuntimeError, match="persistence unavailable"):
+        run(service.run_closed_candles((second,)))
+
+    repository.fail_writes = False
+    trades = run(service.run_closed_candles((second,)))
+    assert len(trades) == 1
+    assert trades[0].variant_id == 1
+
+
+def test_paper_forward_service_preserves_unchanged_runtime_when_variants_refresh() -> None:
+    first_variant = PaperVariant(id=1, label="trial-1", params={}, source_trial_id=1)
+    repository = FakeVariantRepository((first_variant,))
+    service = PaperForwardService(
+        engine=FakeEngine(),
+        base_strategy_config=strategy_config_from_defaults(load_default_config()),
+        instrument_rules=_rules(),
+        paper_config=PaperEngineConfig(),
+        repository=repository,
+        event_repository=FakeEventRepository(),
+        strategy_evaluator=_entry_evaluator,
+    )
+    first, second = _trade_candles()
+    assert run(service.run_closed_candles((first,))) == ()
+    repository.variants = (
+        first_variant,
+        PaperVariant(id=2, label="trial-2", params={}, source_trial_id=2),
+    )
+
+    trades = run(service.run_closed_candles((second,)))
+
+    assert [trade.variant_id for trade in trades] == [1]
+
+
 def _entry_evaluator(day_state, candle, *, config, **kwargs):
     if candle.ts == datetime(2026, 1, 15, 14, 0, tzinfo=UTC):
         setup = MarketEntrySetup(
@@ -237,6 +289,7 @@ class FakeVariantRepository:
         self.variants = variants
         self.persisted_variant_ids: list[int] = []
         self.trades: dict[int, list[VariantTrade]] = {}
+        self.fail_writes = False
 
     async def list_active_paper_variants(self, _connection: object):
         return self.variants
@@ -246,6 +299,8 @@ class FakeVariantRepository:
         _engine: object,
         trades: tuple[VariantTrade, ...],
     ) -> tuple[int, ...]:
+        if self.fail_writes:
+            raise RuntimeError("persistence unavailable")
         ids: list[int] = []
         for offset, trade in enumerate(trades, start=101):
             persisted = _trade_with_id(trade, offset)

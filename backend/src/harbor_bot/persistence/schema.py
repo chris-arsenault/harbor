@@ -16,6 +16,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 
@@ -45,10 +46,14 @@ candles = Table(
     Column("c", price, nullable=False),
     Column("volume", BigInteger, nullable=False),
     Column("complete", Boolean, nullable=False),
+    Column("bid_o", price, nullable=True),
     Column("bid_h", price, nullable=True),
     Column("bid_l", price, nullable=True),
+    Column("bid_c", price, nullable=True),
+    Column("ask_o", price, nullable=True),
     Column("ask_h", price, nullable=True),
     Column("ask_l", price, nullable=True),
+    Column("ask_c", price, nullable=True),
     UniqueConstraint("instrument", "ts", name="candles_instrument_ts_key"),
 )
 
@@ -323,5 +328,328 @@ variant_trades = Table(
     Column("pnl", money, nullable=False),
     Column("r_multiple", Numeric(10, 4), nullable=False),
     Column("exit_reason", String(64), nullable=False),
+    Column("recorded_ts", DateTime(timezone=True), nullable=False, server_default=func.now()),
     CheckConstraint("side IN ('long', 'short')", name="variant_trades_side_check"),
+)
+
+portfolio_model_specs = Table(
+    "portfolio_model_specs",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column("model_key", String(128), nullable=False),
+    Column("version", String(64), nullable=False),
+    Column("created_ts", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("config_hash", String(64), nullable=False),
+    Column("code_revision", String(128), nullable=False),
+    Column("config_json", JSONB, nullable=False),
+    Column("universe_json", JSONB, nullable=False),
+    Column("notes", Text),
+    UniqueConstraint(
+        "model_key",
+        "version",
+        name="portfolio_model_specs_model_key_version_key",
+    ),
+)
+
+portfolio_lifecycle_events = Table(
+    "portfolio_lifecycle_events",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column(
+        "model_spec_id",
+        BigInteger,
+        ForeignKey("portfolio_model_specs.id"),
+        nullable=False,
+    ),
+    Column("ts", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("from_status", String(32)),
+    Column("to_status", String(32), nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("actor", String(128), nullable=False),
+    Column("evidence_json", JSONB, nullable=False, server_default="{}"),
+    CheckConstraint(
+        "to_status IN ('research', 'rejected', 'shadow', 'practice', 'retired')",
+        name="lifecycle_to_status_check",
+    ),
+    Index(
+        "ix_portfolio_lifecycle_events_model_spec_id_ts",
+        "model_spec_id",
+        "ts",
+        "id",
+    ),
+)
+
+portfolio_research_runs = Table(
+    "portfolio_research_runs",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column("run_key", String(128), nullable=False, unique=True),
+    Column(
+        "model_spec_id",
+        BigInteger,
+        ForeignKey("portfolio_model_specs.id"),
+        nullable=False,
+    ),
+    Column("created_ts", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("started_ts", DateTime(timezone=True)),
+    Column("finished_ts", DateTime(timezone=True)),
+    Column("status", String(32), nullable=False),
+    Column("data_fingerprint", String(128), nullable=False),
+    Column("code_revision", String(128), nullable=False),
+    Column("split_json", JSONB, nullable=False),
+    Column("assumptions_json", JSONB, nullable=False),
+    Column("metrics_json", JSONB),
+    Column("diagnostics_json", JSONB),
+    Column("failure_reason", Text),
+    CheckConstraint(
+        "status IN ('pending', 'running', 'passed', 'failed', 'error')",
+        name="portfolio_research_runs_status_check",
+    ),
+    Index("ix_portfolio_research_runs_model_spec_id_created_ts", "model_spec_id", "created_ts"),
+)
+
+portfolio_paper_runs = Table(
+    "portfolio_paper_runs",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column("run_key", String(128), nullable=False, unique=True),
+    Column(
+        "model_spec_id",
+        BigInteger,
+        ForeignKey("portfolio_model_specs.id"),
+        nullable=False,
+    ),
+    Column(
+        "research_run_id",
+        BigInteger,
+        ForeignKey("portfolio_research_runs.id"),
+        nullable=False,
+    ),
+    Column("created_ts", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("started_ts", DateTime(timezone=True), nullable=False),
+    Column("ended_ts", DateTime(timezone=True)),
+    Column("status", String(32), nullable=False),
+    Column("initial_nav", money, nullable=False),
+    Column("state_version", BigInteger, nullable=False, server_default="0"),
+    Column("last_decision_ts", DateTime(timezone=True)),
+    Column("state_json", JSONB, nullable=False),
+    CheckConstraint(
+        "status IN ('shadow', 'stopped', 'promoted', 'failed')",
+        name="portfolio_paper_runs_status_check",
+    ),
+    Index("ix_portfolio_paper_runs_model_spec_id_created_ts", "model_spec_id", "created_ts"),
+    Index(
+        "uq_portfolio_paper_runs_one_shadow_per_model",
+        "model_spec_id",
+        unique=True,
+        postgresql_where=text("status = 'shadow'"),
+    ),
+)
+
+portfolio_decisions = Table(
+    "portfolio_decisions",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column(
+        "paper_run_id",
+        BigInteger,
+        ForeignKey("portfolio_paper_runs.id"),
+        nullable=False,
+    ),
+    Column("decision_key", String(256), nullable=False),
+    Column("asof_ts", DateTime(timezone=True), nullable=False),
+    Column("input_hash", String(64), nullable=False),
+    Column("checkpoint_hash", String(64), nullable=False),
+    Column("status", String(32), nullable=False),
+    Column("reason", Text),
+    Column("target_json", JSONB, nullable=False),
+    Column("diagnostics_json", JSONB, nullable=False, server_default="{}"),
+    Column("created_ts", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    UniqueConstraint(
+        "paper_run_id",
+        "decision_key",
+        name="portfolio_decisions_paper_run_id_decision_key_key",
+    ),
+    CheckConstraint(
+        "status IN ('target', 'skipped')",
+        name="portfolio_decisions_status_check",
+    ),
+    Index("ix_portfolio_decisions_paper_run_id_asof_ts", "paper_run_id", "asof_ts"),
+)
+
+portfolio_fills = Table(
+    "portfolio_fills",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column(
+        "paper_run_id",
+        BigInteger,
+        ForeignKey("portfolio_paper_runs.id"),
+        nullable=False,
+    ),
+    Column("decision_id", BigInteger, ForeignKey("portfolio_decisions.id")),
+    Column("fill_key", String(256), nullable=False),
+    Column("instrument", String(32), nullable=False),
+    Column("side", String(8), nullable=False),
+    Column("units", Numeric(20, 8), nullable=False),
+    Column("price", price, nullable=False),
+    Column("ts", DateTime(timezone=True), nullable=False),
+    Column("spread_cost", money, nullable=False),
+    Column("slippage_cost", money, nullable=False),
+    Column("commission", money, nullable=False),
+    Column("realized_pnl", money, nullable=False),
+    Column("quote_home_conversion", price, nullable=False),
+    Column("reason", String(64), nullable=False),
+    Column("metadata_json", JSONB, nullable=False, server_default="{}"),
+    UniqueConstraint(
+        "paper_run_id",
+        "fill_key",
+        name="portfolio_fills_paper_run_id_fill_key_key",
+    ),
+    CheckConstraint("side IN ('buy', 'sell')", name="portfolio_fills_side_check"),
+    Index("ix_portfolio_fills_paper_run_id_ts", "paper_run_id", "ts"),
+)
+
+portfolio_financing_events = Table(
+    "portfolio_financing_events",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column(
+        "paper_run_id",
+        BigInteger,
+        ForeignKey("portfolio_paper_runs.id"),
+        nullable=False,
+    ),
+    Column("event_key", String(256), nullable=False),
+    Column("instrument", String(32), nullable=False),
+    Column("ts", DateTime(timezone=True), nullable=False),
+    Column("amount", money, nullable=False),
+    Column("quote_home_conversion", price, nullable=False),
+    Column("source_json", JSONB, nullable=False),
+    UniqueConstraint(
+        "paper_run_id",
+        "event_key",
+        name="portfolio_financing_events_paper_run_id_event_key_key",
+    ),
+    Index("ix_portfolio_financing_events_paper_run_id_ts", "paper_run_id", "ts"),
+)
+
+portfolio_snapshots = Table(
+    "portfolio_snapshots",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column(
+        "paper_run_id",
+        BigInteger,
+        ForeignKey("portfolio_paper_runs.id"),
+        nullable=False,
+    ),
+    Column("ts", DateTime(timezone=True), nullable=False),
+    Column("nav", money, nullable=False),
+    Column("cash", money, nullable=False),
+    Column("unrealized_pnl", money, nullable=False),
+    Column("gross_exposure", money, nullable=False),
+    Column("cumulative_cost", money, nullable=False),
+    Column("positions_json", JSONB, nullable=False),
+    Column("state_json", JSONB, nullable=False),
+    UniqueConstraint(
+        "paper_run_id",
+        "ts",
+        name="portfolio_snapshots_paper_run_id_ts_key",
+    ),
+    Index("ix_portfolio_snapshots_paper_run_id_ts", "paper_run_id", "ts"),
+)
+
+portfolio_rate_observations = Table(
+    "portfolio_rate_observations",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column("currency", String(8), nullable=False),
+    Column("observation_ts", DateTime(timezone=True), nullable=False),
+    Column("published_ts", DateTime(timezone=True), nullable=False),
+    Column("tenor", String(32), nullable=False),
+    Column("rate", Numeric(18, 10), nullable=False),
+    Column("source", String(128), nullable=False),
+    Column("revision_key", String(128), nullable=False),
+    Column("ingested_ts", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    UniqueConstraint(
+        "source",
+        "currency",
+        "observation_ts",
+        "published_ts",
+        "tenor",
+        "revision_key",
+        name="portfolio_rate_observations_point_in_time_key",
+    ),
+    Index(
+        "ix_portfolio_rate_observations_currency_published_ts",
+        "currency",
+        "published_ts",
+    ),
+)
+
+portfolio_financing_observations = Table(
+    "portfolio_financing_observations",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column("instrument", String(32), nullable=False),
+    Column("observation_ts", DateTime(timezone=True), nullable=False),
+    Column("published_ts", DateTime(timezone=True), nullable=False),
+    Column("long_rate", Numeric(18, 10), nullable=False),
+    Column("short_rate", Numeric(18, 10), nullable=False),
+    Column("financing_days_json", JSONB, nullable=False),
+    Column("source", String(128), nullable=False),
+    Column("revision_key", String(128), nullable=False),
+    Column("ingested_ts", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    UniqueConstraint(
+        "source",
+        "instrument",
+        "observation_ts",
+        "published_ts",
+        "revision_key",
+        name="portfolio_financing_observations_point_in_time_key",
+    ),
+    Index(
+        "ix_portfolio_financing_observations_instrument_published_ts",
+        "instrument",
+        "published_ts",
+    ),
+)
+
+portfolio_forecasts = Table(
+    "portfolio_forecasts",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column(
+        "model_spec_id",
+        BigInteger,
+        ForeignKey("portfolio_model_specs.id"),
+        nullable=False,
+    ),
+    Column("model_name", String(128), nullable=False),
+    Column("target_key", String(64), nullable=False),
+    Column("asof_ts", DateTime(timezone=True), nullable=False),
+    Column("horizon", String(32), nullable=False),
+    Column("input_hash", String(64), nullable=False),
+    Column("prediction", Numeric(20, 10), nullable=False),
+    Column("metadata_json", JSONB, nullable=False, server_default="{}"),
+    Column("created_ts", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    UniqueConstraint(
+        "model_spec_id",
+        "model_name",
+        "target_key",
+        "asof_ts",
+        "horizon",
+        name="portfolio_forecasts_identity_key",
+    ),
+)
+
+portfolio_forecast_outcomes = Table(
+    "portfolio_forecast_outcomes",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column("forecast_id", BigInteger, ForeignKey("portfolio_forecasts.id"), nullable=False),
+    Column("realized", Numeric(20, 10), nullable=False),
+    Column("recorded_ts", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    UniqueConstraint("forecast_id", name="portfolio_forecast_outcomes_forecast_id_key"),
 )

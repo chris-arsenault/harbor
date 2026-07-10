@@ -171,6 +171,18 @@ def run_backtest(
                     position = None
                     day_state = replace(day_state, has_open_position=False)
 
+    if position is not None and previous_candle is not None:
+        trade = force_close_position(
+            position,
+            candle=previous_candle,
+            config=backtest_input.backtest_config,
+            instrument_rules=backtest_input.instrument_rules,
+            reason="end_of_data",
+        )
+        trades.append(trade)
+        nav += trade.pnl
+        equity_curve.append(EquityPoint(ts=trade.exit_ts, nav=nav))
+
     stats = _stats_from_trades(
         trades,
         equity_curve=equity_curve,

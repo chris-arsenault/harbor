@@ -6,10 +6,14 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from harbor_bot.persistence.database import create_engine, transaction
 from harbor_bot.persistence.market_repository import (
+    CandleContinuityError,
     get_candle_coverage,
+    get_daily_candle_coverage,
     get_session_levels,
     latest_complete_candle_window,
     list_candles,
@@ -59,6 +63,14 @@ async def _assert_candle_upsert(postgres_url: str) -> None:
                 c=Decimal("1.1040"),
                 volume=100,
                 complete=True,
+                bid_o=Decimal("1.0999"),
+                bid_h=Decimal("1.1049"),
+                bid_l=Decimal("1.0989"),
+                bid_c=Decimal("1.1039"),
+                ask_o=Decimal("1.1001"),
+                ask_h=Decimal("1.1051"),
+                ask_l=Decimal("1.0991"),
+                ask_c=Decimal("1.1041"),
             )
             await upsert_candle(
                 connection,
@@ -82,6 +94,12 @@ async def _assert_candle_upsert(postgres_url: str) -> None:
         assert rows[0]["c"] == Decimal("1.10550000")
         assert rows[0]["volume"] == 125
         assert rows[0]["complete"] is True
+        # A legacy-shaped update may revise midpoint data without erasing
+        # previously persisted bid/ask components.
+        assert rows[0]["bid_o"] == Decimal("1.09990000")
+        assert rows[0]["bid_c"] == Decimal("1.10390000")
+        assert rows[0]["ask_o"] == Decimal("1.10010000")
+        assert rows[0]["ask_c"] == Decimal("1.10410000")
     finally:
         await engine.dispose()
 
@@ -165,32 +183,14 @@ async def _assert_candle_coverage_and_window(postgres_url: str) -> None:
     engine = create_engine(Settings(DATABASE_URL=postgres_url))
     try:
         async with transaction(engine) as connection:
-            await upsert_candle(
-                connection,
-                instrument="EUR_USD",
-                ts=datetime(2026, 1, 15, 14, 30, tzinfo=UTC),
-                o=Decimal("1.1000"),
-                h=Decimal("1.1050"),
-                low=Decimal("1.0990"),
-                c=Decimal("1.1040"),
-                volume=100,
-                complete=True,
-            )
+            await _insert_complete_utc_day(connection, date(2026, 1, 14))
+            await _insert_complete_utc_day(connection, date(2026, 1, 15))
+            # A single complete-flagged candle is a partial day, not a third
+            # complete research day.
             await upsert_candle(
                 connection,
                 instrument="EUR_USD",
                 ts=datetime(2026, 1, 16, 14, 30, tzinfo=UTC),
-                o=Decimal("1.1000"),
-                h=Decimal("1.1050"),
-                low=Decimal("1.0990"),
-                c=Decimal("1.1040"),
-                volume=100,
-                complete=True,
-            )
-            await upsert_candle(
-                connection,
-                instrument="EUR_USD",
-                ts=datetime(2026, 1, 18, 14, 30, tzinfo=UTC),
                 o=Decimal("1.1000"),
                 h=Decimal("1.1050"),
                 low=Decimal("1.0990"),
@@ -211,16 +211,23 @@ async def _assert_candle_coverage_and_window(postgres_url: str) -> None:
                 instrument="EUR_USD",
                 required_days=3,
             )
+            daily = await get_daily_candle_coverage(
+                connection,
+                instruments=("EUR_USD",),
+                start=date(2026, 1, 14),
+                end=date(2026, 1, 16),
+            )
 
-        assert coverage["candle_count"] == 3
-        assert coverage["from"] == datetime(2026, 1, 15, 14, 30, tzinfo=UTC)
-        assert coverage["to"] == datetime(2026, 1, 18, 14, 30, tzinfo=UTC)
+        assert coverage["candle_count"] == 2881
+        assert coverage["from"] == datetime(2026, 1, 14, 0, 0, tzinfo=UTC)
+        assert coverage["to"] == datetime(2026, 1, 16, 14, 30, tzinfo=UTC)
         assert latest_two_days is not None
-        assert latest_two_days["from"] == datetime(2026, 1, 15, 0, 0, tzinfo=UTC)
-        assert latest_two_days["to"] == datetime(2026, 1, 18, 23, 59, 59, 999999, tzinfo=UTC)
-        assert latest_three_days is not None
-        assert latest_three_days["from"] == datetime(2026, 1, 15, 0, 0, tzinfo=UTC)
-        assert latest_three_days["to"] == datetime(2026, 1, 18, 23, 59, 59, 999999, tzinfo=UTC)
+        assert latest_two_days["from"] == datetime(2026, 1, 14, 0, 0, tzinfo=UTC)
+        assert latest_two_days["to"] == datetime(2026, 1, 15, 23, 59, 59, 999999, tzinfo=UTC)
+        assert latest_three_days is None
+        assert [row["quality"] for row in daily] == ["complete", "complete", "partial"]
+        assert daily[-1]["expected_candle_count"] == 1320
+        assert daily[-1]["candle_count"] == 1
     finally:
         await engine.dispose()
 
@@ -256,14 +263,26 @@ async def _assert_daily_candle_aggregates(postgres_url: str) -> None:
                     c=Decimal(c),
                     volume=100,
                     complete=True,
+                    bid_o=Decimal(o) - Decimal("0.0001"),
+                    bid_c=Decimal(c) - Decimal("0.0001"),
+                    ask_o=Decimal(o) + Decimal("0.0001"),
+                    ask_c=Decimal(c) + Decimal("0.0001"),
                 )
 
         async with engine.connect() as connection:
+            with pytest.raises(CandleContinuityError, match="internal M1 continuity gap"):
+                await list_daily_candle_aggregates(
+                    connection,
+                    instrument="EUR_USD",
+                    start=datetime(2026, 1, 1, tzinfo=UTC),
+                    end=datetime(2026, 1, 10, tzinfo=UTC),
+                )
             rows = await list_daily_candle_aggregates(
                 connection,
                 instrument="EUR_USD",
                 start=datetime(2026, 1, 1, tzinfo=UTC),
                 end=datetime(2026, 1, 10, tzinfo=UTC),
+                require_contiguous=False,
             )
 
         assert len(rows) == 1
@@ -271,11 +290,36 @@ async def _assert_daily_candle_aggregates(postgres_url: str) -> None:
         assert row["day"] == date(2026, 1, 5)
         assert row["day"].weekday() == 0
         assert row["first_open"] == Decimal("1.2000")
+        assert row["first_ts"] == sunday_reopen
+        assert row["bid_open"] == Decimal("1.19990000")
+        assert row["ask_open"] == Decimal("1.20010000")
         assert row["close"] == Decimal("1.2040")
+        assert row["close_ts"] == monday_late
+        assert row["bid_close"] == Decimal("1.20390000")
+        assert row["ask_close"] == Decimal("1.20410000")
         assert row["high"] == Decimal("1.2100")
         assert row["low"] == Decimal("1.1950")
+        assert row["continuous"] is False
+        assert row["continuity_quality"] == "gapped"
+        assert row["gap_count"] == 2
     finally:
         await engine.dispose()
+
+
+async def _insert_complete_utc_day(connection: AsyncConnection, day: date) -> None:
+    start = datetime.combine(day, datetime.min.time(), tzinfo=UTC)
+    end = start + timedelta(days=1) - timedelta(minutes=1)
+    await connection.execute(
+        text(
+            """
+            INSERT INTO candles (instrument, ts, o, h, l, c, volume, complete)
+            SELECT
+                'EUR_USD', ts, 1.1000, 1.1050, 1.0990, 1.1040, 100, TRUE
+            FROM generate_series(:start, :end, interval '1 minute') AS ts
+            """
+        ),
+        {"start": start, "end": end},
+    )
 
 
 def _alembic_config(database_url: str) -> Config:

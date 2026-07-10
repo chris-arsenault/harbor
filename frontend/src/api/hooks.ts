@@ -9,6 +9,7 @@ import {
   fetchCandleSource,
   fetchConfig,
   fetchEvents,
+  fetchH117PortfolioStatus,
   fetchLabStudy,
   fetchLevels,
   fetchMarkers,
@@ -49,6 +50,15 @@ import type { FlattenResult, OptimizationStartPayload, WebSocketEnvelope } from 
 
 export function useStatusQuery() {
   return useQuery({ queryKey: ["status"], queryFn: fetchStatus });
+}
+
+export function useH117PortfolioStatusQuery() {
+  return useQuery({
+    queryKey: ["portfolio", "h117", "status"],
+    queryFn: fetchH117PortfolioStatus,
+    staleTime: 15 * 60_000,
+    refetchInterval: 15 * 60_000,
+  });
 }
 
 export function useLevelsQuery(params: { date: string; instrument: string }) {

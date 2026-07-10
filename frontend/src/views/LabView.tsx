@@ -13,6 +13,7 @@ import { BookRecorder } from "./lab/BookRecorder";
 import { CandleSource } from "./lab/CandleSource";
 import { ArchivedCrossInstrument, CrossInstrument } from "./lab/CrossInstrument";
 import { PooledEdgeScan } from "./lab/PooledEdgeScan";
+import { PortfolioForwardTest } from "./lab/PortfolioForwardTest";
 import { EdgeCapture } from "./lab/EdgeCapture";
 import { EdgeScan } from "./lab/EdgeScan";
 import { TriangularCapture } from "./lab/TriangularCapture";
@@ -62,6 +63,7 @@ export function LabView({ model }: { readonly model: LabViewModel }) {
         onImportCandles={model.onImportCandles}
       />
       <BookRecorder />
+      <PortfolioForwardTest />
       <ResearchDirections />
       <CrossInstrument />
       <PooledEdgeScan />

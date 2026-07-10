@@ -20,17 +20,18 @@ an economic claim first, then an edge-search algorithm. Status values are
 | [H103](H103-oanda-positioning-orderbook.md) | proposed / data recorder needed | future OANDA positioning/order-book algorithms | Retail positioning and visible liquidity clusters. |
 | [H104](H104-rates-yield-conditioning.md) | proposed / external data layer needed | future rates conditioning | FX edge conditioned on yield differentials. |
 | [H105](H105-risk-commodity-conditioning.md) | proposed / external data layer needed | future risk/commodity conditioning | JPY/AUD pairs conditioned on risk and commodity state. |
-| [H106](H106-month-end-fix-flow.md) | active / exploratory | `month_end_fix_probe` | Forced hedge-rebalancing flow around month-end / London fix. |
+| [H106](H106-month-end-fix-flow.md) | active / untested | `month_end_fix_probe` | Forced hedge-rebalancing flow around month-end / London fix; no production result recorded. |
 | [H107](H107-scheduled-event-surprise.md) | proposed / calendar + surprise data needed | future macro surprise algorithms | Scheduled event drift conditioned on surprise. |
 | [H108](H108-weekend-risk-gap.md) | blocked / external weekend data needed | `weekend_risk_gap_probe` | Weekend risk-asset gap: OANDA CFDs print no weekend candles; needs a spot-exchange source. |
 | [H109](H109-regime-resurrection.md) | active / exploratory | `regime_resurrection_probe` | Regime-conditioned resurrection of dead/inverted signals. |
-| [H110](H110-volatility-target.md) | active / exploratory | `range_forecast_probe` | HAR-style next-day range forecast instead of direction. |
+| [H110](H110-volatility-target.md) | accepted-for-forecast-forward-test | `range_forecast_probe` | HAR-style next-day range forecast; risk input only, not directional alpha. |
 | [H111](H111-book-conditioned-sweeps.md) | active / awaiting H103 data | `book_conditioner_readiness` | Book state as sweep conditioner: trapped crowd and underwater-long fade. |
 | [H112](H112-lead-lag-network.md) | active / exploratory | `lead_lag_network_probe` | Currency-network lead/lag propagation timing (family FDR-gated). |
-| [H113](H113-cross-sectional-reversal.md) | active / candidate | `cs_reversal_20d_5d_tranched` | Vol-scaled, tranched cross-sectional reversal (inverted H100 momentum). |
-| [H114](H114-cross-pair-sweep-divergence.md) | active / exploratory | `sweep_divergence_probe` | Sibling-confirmed sweeps continue; divergent sweeps revert. |
+| [H113](H113-cross-sectional-reversal.md) | active / weak | `cs_reversal_20d_5d_tranched` | Gross return is positive but statistically weak and not cost-aware; confirmation required. |
+| [H114](H114-cross-pair-sweep-divergence.md) | active / untested | `sweep_divergence_probe` | Sibling-confirmed sweeps continue; divergent sweeps revert; no production result recorded. |
 | [H115](H115-multi-candle-sweep-reclaim.md) | rejected | `multi_candle_sweep_reclaim_reversal` | Pooled panel scan (3,600 events): no reversal edge; weak sub-cost continuation lean. |
-| [H116](H116-triple-barrier-sweep-outcomes.md) | active / exploratory | `run_barrier_scan` barrier scoring | First-touch ±k·ATR barrier outcomes; meta-label training target. |
+| [H116](H116-triple-barrier-sweep-outcomes.md) | active / valid rerun required | `run_barrier_scan` barrier scoring | First-touch ±k·ATR outcomes; no valid 5R production result recorded. |
+| [H117](H117-multi-currency-portfolio.md) | active / frozen confirmation required | `multi_currency_portfolio` | Slow currency momentum champion, H110 risk overlay, H113 challenger. |
 
 ## Research gate
 

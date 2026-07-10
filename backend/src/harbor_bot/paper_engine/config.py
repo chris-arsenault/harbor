@@ -27,6 +27,13 @@ def paper_engine_config_from_mapping(raw: dict[str, Any]) -> PaperEngineConfig:
         ambiguous_fill_policy=raw.get("ambiguous_fill_policy", "pessimistic"),
         force_ny_close=bool(raw.get("force_ny_close", True)),
         live_forward_drawdown_floor=raw.get("live_forward_drawdown_floor", "1"),
-        leaderboard_min_trades=int(raw.get("leaderboard_min_trades", 0)),
+        leaderboard_min_trades=int(raw.get("leaderboard_min_trades", 20)),
+        practice_promotion_min_trades=int(raw.get("practice_promotion_min_trades", 40)),
+        practice_promotion_min_calendar_days=int(
+            raw.get("practice_promotion_min_calendar_days", 60)
+        ),
+        practice_promotion_require_positive_pnl=bool(
+            raw.get("practice_promotion_require_positive_pnl", True)
+        ),
         max_lab_rows=int(raw.get("max_lab_rows", 200)),
     )

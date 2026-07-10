@@ -217,12 +217,15 @@ def test_sync_universe_defaults_include_risk_proxies_and_skip_failing_symbols(
     async def fake_coverage(connection: Any, *, instrument: str) -> dict[str, Any]:
         return {"instrument": instrument, "candle_count": 0, "from": None, "to": None}
 
-    async def fake_bid_ask_count(connection: Any, *, instrument: str) -> int:
+    async def fake_bid_ask_ohlc_count(connection: Any, *, instrument: str) -> int:
         return 0
 
     monkeypatch.setattr("harbor_bot.feed.ingest.sync_instrument", fake_sync_instrument)
     monkeypatch.setattr("harbor_bot.feed.ingest.get_candle_coverage", fake_coverage)
-    monkeypatch.setattr("harbor_bot.feed.ingest.get_bid_ask_candle_count", fake_bid_ask_count)
+    monkeypatch.setattr(
+        "harbor_bot.feed.ingest.get_bid_ask_ohlc_candle_count",
+        fake_bid_ask_ohlc_count,
+    )
 
     reports = asyncio.run(
         sync_universe(

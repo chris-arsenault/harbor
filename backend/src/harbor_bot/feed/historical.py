@@ -77,10 +77,14 @@ async def ingest_historical_candles(
                     c=candle.c,
                     volume=candle.volume,
                     complete=True,
+                    bid_o=candle.bid_o,
                     bid_h=candle.bid_h,
                     bid_l=candle.bid_low,
+                    bid_c=candle.bid_c,
+                    ask_o=candle.ask_o,
                     ask_h=candle.ask_h,
                     ask_l=candle.ask_low,
+                    ask_c=candle.ask_c,
                     replace_existing=replace_existing,
                 )
                 persisted += 1
@@ -139,10 +143,14 @@ async def _ingest_bounded_historical_candles(
                     c=candle.c,
                     volume=candle.volume,
                     complete=True,
+                    bid_o=candle.bid_o,
                     bid_h=candle.bid_h,
                     bid_l=candle.bid_low,
+                    bid_c=candle.bid_c,
+                    ask_o=candle.ask_o,
                     ask_h=candle.ask_h,
                     ask_l=candle.ask_low,
+                    ask_c=candle.ask_c,
                     replace_existing=replace_existing,
                 )
                 persisted += 1

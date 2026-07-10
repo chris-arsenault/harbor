@@ -6,12 +6,26 @@ All notable user-visible changes are recorded here.
 
 ### Changed
 
+- Paper-to-practice promotion now requires 40 closed forward trades, 60 elapsed calendar days,
+  and positive paper P&L; qualified variants rank by forward score before optimizer score.
+- H110 is classified as a volatility/risk forecast rather than directional alpha, and H113 is
+  classified as weak gross evidence requiring a frozen cost-aware confirmation.
 - The research directions scan aggregates daily bars/closes/first-opens in SQL (NY 17:00 trading-day convention) and loads M1 candles only for instruments that need event extraction; risk proxies never materialize minute data, taking the scan from minutes to seconds.
 - The candle importer universe now includes the H108 risk proxies (BTC_USD, ETH_USD, SPX500_USD, NAS100_USD): they appear in the Lab instrument picker and the universe fill, coverage is reported for them, and a symbol unsupported by the account no longer aborts a multi-instrument import.
 - Candle sync and backfill default to the same import universe (research FX + risk proxies); a symbol the account cannot fetch is reported per instrument and skipped instead of aborting the sync or failing the backfill job.
 
 ### Fixed
 
+- Backtest and paper paths now share bracket, time-stop, ATR-trail, and partial-runner exit
+  simulation; both book rollover positions, backtests liquidate at end-of-data, and partial-runner
+  realized P&L is retained on forced exits.
+- Paper candle replay rejects conflicting/out-of-order observations, exact duplicates are
+  idempotent, runtime snapshots are JSON-round-trippable, and persistence failures roll back the
+  in-process checkpoint.
+- Optimizer studies preserve the selected instrument in promoted parameters and study metadata;
+  practice execution ignores closed candles for other instruments.
+- Historical and live candles preserve full bid/ask OHLC. Research coverage rejects one-candle
+  and internally gapped days and exposes DST-aware completeness and executable daily opens/closes.
 - Backtester ATR-trailing stops now advance only from candles closed before the current one, removing an intrabar lookahead that inflated `atr_trail` results.
 - Backtester positions still open at a trading-date rollover are force-closed as `day_rollover` trades instead of being silently dropped when `force_ny_close` is off.
 - Take-profit, runner-target, and partial scale-out fills are modeled as limit orders without adverse slippage; stop-side and forced exits keep slippage.
@@ -21,6 +35,17 @@ All notable user-visible changes are recorded here.
 
 ### Added
 
+- H117 frozen multi-currency portfolio core: zero-sum latent currency returns, 21/63/126-session
+  momentum with a five-session skip, expanding HAR risk forecasts, shrunk covariance, portfolio
+  constraints, deterministic pair mapping, five tranches, and next-quote bid/ask execution with
+  side-aware gain/loss conversion, point-in-time broker financing schedules, costs, mark-to-market
+  P&L, and forced liquidation.
+- Cost-aware H117 historical confirmation suite with immutable data/model fingerprints,
+  60/20/20 chronological splits, HAC and moving-block-bootstrap inference, sign-flipped and cash
+  controls, concentration/cost-stress gates, and an explicit non-promotable cost-floor mode.
+- Append-only portfolio model lifecycle, research manifests, point-in-time rate and forecast
+  ledgers, plus transactional restart-safe shadow decisions, fills, financing, snapshots, and
+  state checkpoints.
 - Two-tier multiple-testing control in the edge framework: BH-FDR (`bh_q_value`) for exploratory scans, Bonferroni retained for the confirmatory single study; optional ATR-normalized outcomes.
 - Pooled multi-instrument panel edge scan (`POST /api/research/edge/pooled`) with day-clustered errors over ATR-normalized observations.
 - Triple-barrier first-touch scoring for event algorithms (`POST /api/research/edge/barriers`) as the H116 groundwork for meta-labeling.

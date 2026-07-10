@@ -18,7 +18,10 @@ class PaperEngineConfig:
     ambiguous_fill_policy: FillPolicy = FillPolicy.PESSIMISTIC
     force_ny_close: bool = True
     live_forward_drawdown_floor: Decimal = Decimal("1")
-    leaderboard_min_trades: int = 0
+    leaderboard_min_trades: int = 20
+    practice_promotion_min_trades: int = 40
+    practice_promotion_min_calendar_days: int = 60
+    practice_promotion_require_positive_pnl: bool = True
     max_lab_rows: int = 200
 
     def __post_init__(self) -> None:
@@ -50,6 +53,12 @@ class PaperEngineConfig:
         if self.leaderboard_min_trades < 0:
             msg = "leaderboard_min_trades cannot be negative"
             raise ValueError(msg)
+        if self.practice_promotion_min_trades < 0:
+            msg = "practice_promotion_min_trades cannot be negative"
+            raise ValueError(msg)
+        if self.practice_promotion_min_calendar_days < 0:
+            msg = "practice_promotion_min_calendar_days cannot be negative"
+            raise ValueError(msg)
         if self.max_lab_rows <= 0:
             msg = "max_lab_rows must be positive"
             raise ValueError(msg)
@@ -74,6 +83,11 @@ class PaperEngineConfig:
             "force_ny_close": self.force_ny_close,
             "live_forward_drawdown_floor": str(self.live_forward_drawdown_floor),
             "leaderboard_min_trades": self.leaderboard_min_trades,
+            "practice_promotion_min_trades": self.practice_promotion_min_trades,
+            "practice_promotion_min_calendar_days": (self.practice_promotion_min_calendar_days),
+            "practice_promotion_require_positive_pnl": (
+                self.practice_promotion_require_positive_pnl
+            ),
             "max_lab_rows": self.max_lab_rows,
         }
 

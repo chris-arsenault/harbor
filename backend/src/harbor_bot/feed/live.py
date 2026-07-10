@@ -22,6 +22,8 @@ async def ingest_pricing_stream(
     reconnect_attempts: Sequence[Mapping[str, Any]] = (),
     event_ts: datetime | None = None,
     on_closed_candle: Callable[[ClosedCandle], Awaitable[None]] | None = None,
+    on_candle_transition: (Callable[[ClosedCandle, PriceFrame], Awaitable[None]] | None) = None,
+    on_price_frame: Callable[[PriceFrame], Awaitable[None]] | None = None,
 ) -> int:
     tracked_instruments = _tracked_instruments(instrument=instrument, instruments=instruments)
     event_ts = event_ts or datetime.now(UTC)
@@ -73,12 +75,19 @@ async def ingest_pricing_stream(
             continue
 
         closed = builder.add(frame)
-        if closed is None:
-            continue
-        await _persist_closed_candle(engine, closed)
-        if on_closed_candle is not None:
-            await on_closed_candle(closed)
-        persisted += 1
+        if closed is not None:
+            await _persist_closed_candle(engine, closed)
+            if on_closed_candle is not None:
+                await on_closed_candle(closed)
+            # The transition frame closes the prior candle and lets the daily
+            # portfolio target be prepared from the completed cross-section.
+            if on_candle_transition is not None:
+                await on_candle_transition(closed, frame)
+            persisted += 1
+        # Run after target preparation so execution can require fresh prices
+        # instead of reaching back to the transition quotes.
+        if isinstance(frame, PriceFrame) and on_price_frame is not None:
+            await on_price_frame(frame)
 
     return persisted
 
@@ -110,6 +119,14 @@ async def _persist_closed_candle(engine: AsyncEngine, candle: ClosedCandle) -> N
             c=candle.c,
             volume=candle.volume,
             complete=candle.complete,
+            bid_o=candle.bid_o,
+            bid_h=candle.bid_h,
+            bid_l=candle.bid_low,
+            bid_c=candle.bid_c,
+            ask_o=candle.ask_o,
+            ask_h=candle.ask_h,
+            ask_l=candle.ask_low,
+            ask_c=candle.ask_c,
         )
 
 

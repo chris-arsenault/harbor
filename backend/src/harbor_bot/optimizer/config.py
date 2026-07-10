@@ -71,6 +71,7 @@ def apply_params_to_strategy_config(
 
     return replace(
         config,
+        instrument=str(params.get("instrument", config.instrument)),
         sessions=sessions,
         sweep_buffer_pips=_decimal_param(params, "sweep_buffer_pips", config.sweep_buffer_pips),
         fvg_window=int(params.get("fvg_window", config.fvg_window)),

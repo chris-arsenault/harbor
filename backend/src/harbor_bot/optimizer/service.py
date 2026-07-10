@@ -207,6 +207,7 @@ class OptimizerService:
                 walkforward_json=_study_walkforward_metadata(
                     optimizer_config,
                     protocol_report=protocol_report,
+                    candle_source=materialized_payload.get("_candle_source"),
                 ),
                 status=OptimizationStatus.COMPLETED,
                 trials=result.trials,
@@ -292,6 +293,7 @@ class OptimizerService:
                 walkforward_json=_study_walkforward_metadata(
                     optimizer_config,
                     protocol_report=protocol_report,
+                    candle_source=materialized_payload.get("_candle_source"),
                 ),
                 trials=result.trials,
                 candidates=result.candidates,
@@ -462,8 +464,11 @@ def _study_walkforward_metadata(
     optimizer_config: OptimizationConfig,
     *,
     protocol_report: dict[str, Any] | None,
+    candle_source: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     metadata: dict[str, Any] = optimizer_config.walk_forward.to_jsonable()
+    if candle_source is not None:
+        metadata["candle_source"] = dict(candle_source)
     if protocol_report is not None:
         metadata["research_protocol"] = protocol_report
     return metadata

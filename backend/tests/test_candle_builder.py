@@ -30,6 +30,14 @@ def test_builder_emits_only_after_later_minute_starts() -> None:
     assert emitted.c == Decimal("1.09060")
     assert emitted.volume == 2
     assert emitted.complete is True
+    assert emitted.bid_o == Decimal("1.09010")
+    assert emitted.bid_h == Decimal("1.09050")
+    assert emitted.bid_low == Decimal("1.09010")
+    assert emitted.bid_c == Decimal("1.09050")
+    assert emitted.ask_o == Decimal("1.09020")
+    assert emitted.ask_h == Decimal("1.09070")
+    assert emitted.ask_low == Decimal("1.09020")
+    assert emitted.ask_c == Decimal("1.09070")
 
 
 def test_builder_does_not_synthesize_missing_minutes() -> None:

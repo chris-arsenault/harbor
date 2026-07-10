@@ -46,10 +46,13 @@ from harbor_bot.paper_engine.service import PaperForwardService
 from harbor_bot.persistence import (
     backtest_repository,
     config_repository,
+    event_repository,
     execution_repository,
     variant_repository,
 )
 from harbor_bot.persistence.database import create_engine
+from harbor_bot.portfolio.status_service import PortfolioStatusService
+from harbor_bot.portfolio.workflow_service import PortfolioWorkflowService
 from harbor_bot.research.edge import DEFAULT_HORIZON
 from harbor_bot.research.service import DEFAULT_RESEARCH_WINDOW_DAYS, ResearchService
 from harbor_bot.settings import Settings, redact_secret_text
@@ -107,6 +110,14 @@ def get_research_service(connection: HTTPConnection) -> ResearchService:
     return connection.app.state.research_service
 
 
+def get_portfolio_status_service(connection: HTTPConnection) -> PortfolioStatusService:
+    return connection.app.state.portfolio_status_service
+
+
+def get_portfolio_workflow_service(connection: HTTPConnection) -> PortfolioWorkflowService:
+    return connection.app.state.portfolio_workflow_service
+
+
 def get_control_service(connection: HTTPConnection) -> Any:
     service = connection.app.state.control_service
     if service is None:
@@ -137,6 +148,8 @@ BOOK_RECORDER_STATUS_SERVICE_DEPENDENCY = Depends(get_book_recorder_status_servi
 CONFIG_SERVICE_DEPENDENCY = Depends(get_config_service)
 JOB_SERVICE_DEPENDENCY = Depends(get_job_service)
 RESEARCH_SERVICE_DEPENDENCY = Depends(get_research_service)
+PORTFOLIO_STATUS_SERVICE_DEPENDENCY = Depends(get_portfolio_status_service)
+PORTFOLIO_WORKFLOW_SERVICE_DEPENDENCY = Depends(get_portfolio_workflow_service)
 CONTROL_SERVICE_DEPENDENCY = Depends(get_control_service)
 WEBSOCKET_HUB_DEPENDENCY = Depends(get_websocket_hub)
 READINESS_CHECKER_DEPENDENCY = Depends(get_readiness_checker)
@@ -159,6 +172,8 @@ def create_app(
     config_service: ConfigService | None = None,
     job_service: JobService | None = None,
     research_service: ResearchService | None = None,
+    portfolio_status_service: PortfolioStatusService | None = None,
+    portfolio_workflow_service: PortfolioWorkflowService | None = None,
     control_service: Any | None = None,
     practice_execution_service: Any | None = None,
     websocket_hub: WebSocketHub | None = None,
@@ -193,6 +208,8 @@ def create_app(
         or config_service is None
         or job_service is None
         or research_service is None
+        or portfolio_status_service is None
+        or portfolio_workflow_service is None
         or readiness_checker is None
     ):
         persistence_engine = create_engine(app.state.settings)
@@ -252,6 +269,18 @@ def create_app(
     if research_service is None:
         research_service = ResearchService(persistence_engine=persistence_engine)
     app.state.research_service = research_service
+    if portfolio_status_service is None:
+        portfolio_status_service = PortfolioStatusService(
+            engine=persistence_engine,
+            code_revision=app.state.version_info.git_sha,
+        )
+    app.state.portfolio_status_service = portfolio_status_service
+    if portfolio_workflow_service is None:
+        portfolio_workflow_service = PortfolioWorkflowService(
+            engine=persistence_engine,
+            code_revision=app.state.version_info.git_sha,
+        )
+    app.state.portfolio_workflow_service = portfolio_workflow_service
     if paper_forward_service is None:
         strategy_config = strategy_config_from_defaults(load_default_config())
         paper_forward_service = PaperForwardService(
@@ -278,6 +307,7 @@ def create_app(
         lab_service=app.state.lab_service,
         config_service=app.state.config_service,
         control_service=app.state.control_service,
+        portfolio_workflow_service=app.state.portfolio_workflow_service,
     )
 
     app.middleware("http")(require_http_auth)
@@ -512,6 +542,48 @@ def create_app(
         service: BookRecorderStatusService = BOOK_RECORDER_STATUS_SERVICE_DEPENDENCY,
     ) -> dict[str, Any]:
         return _jsonable(await service.get_status())
+
+    @app.get("/api/portfolio/h117/status")
+    async def read_h117_portfolio_status(
+        service: PortfolioStatusService = PORTFOLIO_STATUS_SERVICE_DEPENDENCY,
+    ) -> dict[str, Any]:
+        return _jsonable(await service.get_h117_status())
+
+    @app.post("/api/portfolio/h117/register")
+    async def register_h117_portfolio(
+        payload: dict[str, Any],
+        service: JobService = JOB_SERVICE_DEPENDENCY,
+    ) -> dict[str, Any]:
+        return _jsonable(
+            await service.submit(kind="portfolio.h117.register", params=payload, priority=20)
+        )
+
+    @app.post("/api/portfolio/h117/confirmation")
+    async def run_h117_portfolio_confirmation(
+        payload: dict[str, Any],
+        service: JobService = JOB_SERVICE_DEPENDENCY,
+    ) -> dict[str, Any]:
+        return _jsonable(
+            await service.submit(
+                kind="portfolio.h117.confirmation",
+                params=payload,
+                priority=5,
+                dedupe_key=str(payload.get("run_key") or "portfolio.h117.confirmation"),
+            )
+        )
+
+    @app.post("/api/portfolio/h117/shadow")
+    async def start_h117_portfolio_shadow(
+        payload: dict[str, Any],
+        service: JobService = JOB_SERVICE_DEPENDENCY,
+    ) -> dict[str, Any]:
+        return _jsonable(
+            await service.submit(
+                kind="portfolio.h117.shadow_start",
+                params=payload,
+                priority=20,
+            )
+        )
 
     @app.post("/api/research/edge/scan")
     async def scan_edge(
@@ -852,6 +924,12 @@ async def _run_live_pricing_stream(app: FastAPI) -> None:
     async def on_closed_candle(candle: Any) -> None:
         await _handle_live_closed_candle(app, candle)
 
+    async def on_candle_transition(candle: Any, frame: Any) -> None:
+        await _handle_portfolio_candle_transition(app, candle, frame)
+
+    async def on_price_frame(frame: Any) -> None:
+        await _handle_portfolio_price_frame(app, frame)
+
     async with OandaClient.from_settings(settings) as client:
         frames = reconnecting_frames(
             lambda: parse_pricing_stream_lines(client.stream_pricing_lines(instruments)),
@@ -865,6 +943,8 @@ async def _run_live_pricing_stream(app: FastAPI) -> None:
             instruments=instruments,
             heartbeat_timeout_seconds=settings.oanda_stream_heartbeat_timeout_seconds,
             on_closed_candle=on_closed_candle,
+            on_candle_transition=on_candle_transition,
+            on_price_frame=on_price_frame,
         )
 
 
@@ -873,6 +953,69 @@ async def _handle_live_closed_candle(app: FastAPI, candle: Any) -> None:
     practice_service = getattr(app.state, "practice_execution_service", None)
     if practice_service is not None:
         await practice_service.process_closed_candle(candle)
+
+
+async def _handle_portfolio_candle_transition(
+    app: FastAPI,
+    candle: Any,
+    frame: Any,
+) -> None:
+    portfolio_workflow = getattr(app.state, "portfolio_workflow_service", None)
+    if portfolio_workflow is None:
+        return
+    try:
+        await portfolio_workflow.process_market_transition(candle, frame)
+    except Exception as exc:  # noqa: BLE001 - keep the shared market feed alive.
+        async with app.state.persistence_engine.begin() as connection:
+            await event_repository.append_event(
+                connection,
+                ts=DateTime.now(tz=UTC),
+                level="error",
+                module="portfolio.shadow",
+                event_type="portfolio_shadow_checkpoint_failed",
+                message="H117 shadow checkpoint failed; no state was advanced",
+                data={
+                    "instrument": getattr(candle, "instrument", None),
+                    "candle_ts": (
+                        getattr(candle, "ts", None).isoformat()
+                        if getattr(candle, "ts", None) is not None
+                        else None
+                    ),
+                    "price_ts": (
+                        getattr(frame, "time", None).isoformat()
+                        if getattr(frame, "time", None) is not None
+                        else None
+                    ),
+                    "error": str(exc),
+                },
+            )
+
+
+async def _handle_portfolio_price_frame(app: FastAPI, frame: Any) -> None:
+    portfolio_workflow = getattr(app.state, "portfolio_workflow_service", None)
+    if portfolio_workflow is None:
+        return
+    try:
+        await portfolio_workflow.process_price_frame(frame)
+    except Exception as exc:  # noqa: BLE001 - keep the shared market feed alive.
+        async with app.state.persistence_engine.begin() as connection:
+            await event_repository.append_event(
+                connection,
+                ts=DateTime.now(tz=UTC),
+                level="error",
+                module="portfolio.shadow",
+                event_type="portfolio_shadow_execution_failed",
+                message="H117 prepared shadow target could not execute",
+                data={
+                    "instrument": getattr(frame, "instrument", None),
+                    "price_ts": (
+                        getattr(frame, "time", None).isoformat()
+                        if getattr(frame, "time", None) is not None
+                        else None
+                    ),
+                    "error": str(exc),
+                },
+            )
 
 
 def _live_pricing_stream_status(app: FastAPI) -> dict[str, Any]:

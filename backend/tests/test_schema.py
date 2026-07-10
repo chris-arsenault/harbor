@@ -17,6 +17,18 @@ EXPECTED_TABLES = {
     "jobs",
     "opt_studies",
     "opt_trials",
+    "portfolio_decisions",
+    "portfolio_fills",
+    "portfolio_financing_events",
+    "portfolio_financing_observations",
+    "portfolio_forecast_outcomes",
+    "portfolio_forecasts",
+    "portfolio_lifecycle_events",
+    "portfolio_model_specs",
+    "portfolio_paper_runs",
+    "portfolio_rate_observations",
+    "portfolio_research_runs",
+    "portfolio_snapshots",
     "sessions",
     "signals",
     "sweeps",
@@ -32,9 +44,24 @@ def test_metadata_defines_m2_tables() -> None:
 
 def test_market_fact_tables_match_spec_shape() -> None:
     candles = metadata.tables["candles"]
-    assert {"instrument", "ts", "o", "h", "l", "c", "volume", "complete"} <= set(
-        candles.columns.keys()
-    )
+    assert {
+        "instrument",
+        "ts",
+        "o",
+        "h",
+        "l",
+        "c",
+        "volume",
+        "complete",
+        "bid_o",
+        "bid_h",
+        "bid_l",
+        "bid_c",
+        "ask_o",
+        "ask_h",
+        "ask_l",
+        "ask_c",
+    } <= set(candles.columns.keys())
     assert _has_unique_constraint(candles, ["instrument", "ts"])
 
     sessions = metadata.tables["sessions"]
@@ -65,6 +92,7 @@ def test_decision_tables_have_relationships_and_enumerated_checks() -> None:
 
     variant_trades = metadata.tables["variant_trades"]
     assert _has_foreign_key(variant_trades, ["variant_id"], "variants")
+    assert "recorded_ts" in variant_trades.columns
 
 
 def test_research_tables_have_json_and_relationship_constraints() -> None:
@@ -83,6 +111,54 @@ def test_research_tables_have_json_and_relationship_constraints() -> None:
     assert _is_jsonb("variants", "params_json")
     assert _has_foreign_key(variants, ["source_trial_id"], "opt_trials")
     assert _has_check_constraint(variants, "variants_status_check")
+
+
+def test_portfolio_pipeline_has_immutable_identities_and_restart_state() -> None:
+    specs = metadata.tables["portfolio_model_specs"]
+    assert _has_unique_constraint(specs, ["model_key", "version"])
+    assert _is_jsonb("portfolio_model_specs", "config_json")
+    assert _is_jsonb("portfolio_model_specs", "universe_json")
+
+    lifecycle = metadata.tables["portfolio_lifecycle_events"]
+    assert _has_foreign_key(lifecycle, ["model_spec_id"], "portfolio_model_specs")
+    assert _has_check_constraint(lifecycle, "lifecycle_to_status_check")
+
+    research = metadata.tables["portfolio_research_runs"]
+    assert _has_foreign_key(research, ["model_spec_id"], "portfolio_model_specs")
+    assert _has_unique_constraint(research, ["run_key"])
+    assert _is_jsonb("portfolio_research_runs", "assumptions_json")
+
+    paper = metadata.tables["portfolio_paper_runs"]
+    assert _has_foreign_key(paper, ["research_run_id"], "portfolio_research_runs")
+    assert {"state_version", "last_decision_ts", "state_json"} <= set(paper.columns.keys())
+    assert _has_partial_unique_index(
+        paper,
+        name="uq_portfolio_paper_runs_one_shadow_per_model",
+        columns=["model_spec_id"],
+        predicate="status = 'shadow'",
+    )
+
+    decisions = metadata.tables["portfolio_decisions"]
+    assert {"input_hash", "checkpoint_hash", "target_json", "diagnostics_json"} <= set(
+        decisions.columns.keys()
+    )
+    assert _has_unique_constraint(decisions, ["paper_run_id", "decision_key"])
+    assert _has_foreign_key(decisions, ["paper_run_id"], "portfolio_paper_runs")
+
+    assert _has_unique_constraint(metadata.tables["portfolio_fills"], ["paper_run_id", "fill_key"])
+    assert _has_unique_constraint(
+        metadata.tables["portfolio_financing_events"], ["paper_run_id", "event_key"]
+    )
+    assert _has_unique_constraint(metadata.tables["portfolio_snapshots"], ["paper_run_id", "ts"])
+    assert _has_unique_constraint(
+        metadata.tables["portfolio_financing_observations"],
+        ["source", "instrument", "observation_ts", "published_ts", "revision_key"],
+    )
+    assert _has_unique_constraint(
+        metadata.tables["portfolio_forecasts"],
+        ["model_spec_id", "model_name", "target_key", "asof_ts", "horizon"],
+    )
+    assert _has_unique_constraint(metadata.tables["portfolio_forecast_outcomes"], ["forecast_id"])
 
 
 def test_config_and_events_store_jsonb_payloads() -> None:
@@ -180,6 +256,23 @@ def _has_check_constraint(table, name: str) -> bool:
 def _has_index(table, columns: list[str]) -> bool:
     expected = set(columns)
     return any({column.name for column in index.columns} == expected for index in table.indexes)
+
+
+def _has_partial_unique_index(
+    table,
+    *,
+    name: str,
+    columns: list[str],
+    predicate: str,
+) -> bool:
+    expected_columns = set(columns)
+    return any(
+        index.name == name
+        and index.unique
+        and {column.name for column in index.columns} == expected_columns
+        and str(index.dialect_options["postgresql"]["where"]) == predicate
+        for index in table.indexes
+    )
 
 
 def _is_jsonb(table_name: str, column_name: str) -> bool:

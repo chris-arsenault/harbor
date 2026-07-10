@@ -58,14 +58,16 @@ def test_historical_candles_normalize_rfc3339_and_string_prices() -> None:
     assert candles[0].volume == 128
 
 
-def test_historical_candles_without_bid_ask_have_none_extremes() -> None:
+def test_historical_candles_without_bid_ask_have_none_components() -> None:
     candles = parse_historical_candles(_load_json("candles.json"))
 
     assert candles[0].bid_low is None
+    assert candles[0].bid_o is None
     assert candles[0].ask_h is None
+    assert candles[0].ask_c is None
 
 
-def test_historical_candles_parse_bid_and_ask_extremes() -> None:
+def test_historical_candles_parse_bid_and_ask_ohlc() -> None:
     payload = {
         "instrument": "EUR_USD",
         "candles": [
@@ -82,10 +84,14 @@ def test_historical_candles_parse_bid_and_ask_extremes() -> None:
 
     candle = parse_historical_candles(payload)[0]
 
-    assert candle.bid_low == Decimal("1.0989")
+    assert candle.bid_o == Decimal("1.0999")
     assert candle.bid_h == Decimal("1.1049")
-    assert candle.ask_low == Decimal("1.0991")
+    assert candle.bid_low == Decimal("1.0989")
+    assert candle.bid_c == Decimal("1.1039")
+    assert candle.ask_o == Decimal("1.1001")
     assert candle.ask_h == Decimal("1.1051")
+    assert candle.ask_low == Decimal("1.0991")
+    assert candle.ask_c == Decimal("1.1041")
 
 
 def test_order_book_parses_snapshot_header_and_buckets() -> None:

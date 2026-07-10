@@ -89,6 +89,10 @@ async def test_optimizer_service_persists_when_engine_is_configured() -> None:
         {
             "instrument": "EUR_USD",
             "candles": [_record("2026-01-15T01:00:00+00:00"), _record("2026-01-16T01:00:00+00:00")],
+            "_candle_source": {
+                "source": "inline_request",
+                "instrument": "EUR_USD",
+            },
         }
     )
 
@@ -97,6 +101,7 @@ async def test_optimizer_service_persists_when_engine_is_configured() -> None:
     assert writes[0][1]["status"] == OptimizationStatus.COMPLETED
     assert len(writes[0][1]["trials"]) == 1
     assert len(writes[0][1]["candidates"]) == 1
+    assert writes[0][1]["walkforward_json"]["candle_source"]["instrument"] == "EUR_USD"
 
 
 @pytest.mark.asyncio

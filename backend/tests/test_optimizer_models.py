@@ -103,6 +103,7 @@ def test_apply_params_to_strategy_config_keeps_fixed_fields_and_updates_search_f
     updated = apply_params_to_strategy_config(
         base,
         {
+            "instrument": "GBP_USD",
             "ny_trade_start_offset_minutes": 15,
             "ny_trade_end_offset_minutes": -15,
             "sweep_buffer_pips": "2.0",
@@ -116,7 +117,7 @@ def test_apply_params_to_strategy_config_keeps_fixed_fields_and_updates_search_f
         },
     )
 
-    assert updated.instrument == base.instrument
+    assert updated.instrument == "GBP_USD"
     assert updated.timezone == base.timezone
     assert updated.target_mode == "rr"
     assert updated.risk_per_trade_pct == base.risk_per_trade_pct

@@ -16,6 +16,18 @@ This plan keeps Harbor honest after M10 ships. It is not a build phase: it is th
 - Record daily summaries for uptime, trading state, open position state, realized PnL, trade count, alerts, and reconciliation status.
 - Pause or restart the validation window if data separation is violated, reconciliation is broken, or runtime configuration is changed in a way that invalidates comparison with the promoted variant's backtest/paper evidence.
 
+## H117 portfolio boundary
+
+H117 has a stricter, separate lifecycle defined by its frozen build spec. Before any broker
+practice run, it requires a passing cost-complete historical confirmation plus at least 60
+calendar days and 40 eligible decisions in restart-safe shadow simulation. The shadow window
+also requires positive net P&L, at least 95% on-time decisions, no duplicate fills, no
+unreconciled restart, and no risk-limit breach. Historical observations cannot replace elapsed
+forward time.
+
+This document does not define H117 practice-to-live eligibility. H117 cannot use the legacy
+20-trading-day window above to authorize a live discussion.
+
 ## Daily Checks
 
 - Confirm the dashboard shows live heartbeat, account facts, promoted variant, trading controls, open position state, and recent events.

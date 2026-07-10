@@ -116,6 +116,38 @@ def test_engine_books_open_position_at_day_rollover_instead_of_dropping_it() -> 
     assert result.equity_curve[-1].nav == BacktestConfig().initial_nav + trade.pnl
 
 
+def test_engine_liquidates_open_position_at_end_of_data() -> None:
+    start = datetime(2026, 1, 15, 13, 30, tzinfo=UTC)
+    candles = (
+        _flat_candle(start),
+        _flat_candle(start + timedelta(minutes=1)),
+    )
+    entered = False
+
+    def evaluator(day_state: DayState, candle, **kwargs) -> StrategyResult:
+        nonlocal entered
+        if not entered:
+            entered = True
+            return StrategyResult(
+                state=day_state,
+                decisions=[
+                    StrategyDecision(
+                        kind="market_entry",
+                        ts=candle.ts,
+                        payload={"setup": _far_bracket_setup(candle.ts)},
+                    )
+                ],
+            )
+        return StrategyResult(state=day_state, decisions=[])
+
+    result = run_backtest(_input_from_candles(candles), strategy_evaluator=evaluator)
+
+    assert len(result.trades) == 1
+    assert result.trades[0].exit_reason == "end_of_data"
+    assert result.trades[0].exit_ts == candles[-1].ts
+    assert result.stats.ending_nav == BacktestConfig().initial_nav + result.trades[0].pnl
+
+
 def _flat_candle(ts: datetime) -> ClosedCandle:
     return ClosedCandle(
         instrument="EUR_USD",

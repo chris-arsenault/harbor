@@ -5,6 +5,10 @@ from typing import Any
 RECENT_FALLBACK_DAYS = 7
 HISTORICAL_LOOKBACK_DAYS = 730
 HISTORICAL_END_OFFSET_DAYS = 182
+# Compatibility floor for callers still providing the pre-quality daily shape.
+# It admits normal Friday UTC segments while ensuring one or a handful of M1
+# rows can never mark a historical day as loaded.
+MIN_LEGACY_LOADED_DAY_CANDLES = 1200
 
 
 @dataclass(frozen=True)
@@ -208,6 +212,7 @@ def _instrument_plan(
     coverage: dict[str, Any],
     daily_coverage: dict[date, dict[str, Any]],
 ) -> InstrumentBackfillPlan:
+    expected_days = tuple(day for day in expected_days if _day_expected(daily_coverage.get(day)))
     loaded_days = tuple(day for day in expected_days if _day_loaded(daily_coverage.get(day)))
     loaded = set(loaded_days)
     missing_days = tuple(day for day in expected_days if day not in loaded)
@@ -380,7 +385,28 @@ def _find_instrument_status(status: dict[str, Any], instrument: str) -> dict[str
 
 
 def _day_loaded(coverage: dict[str, Any] | None) -> bool:
-    return bool(coverage and int(coverage.get("candle_count", 0)) > 0)
+    if not coverage or not _day_expected(coverage):
+        return False
+    candle_count = int(coverage.get("candle_count", 0))
+    expected_count = coverage.get("expected_candle_count")
+    if expected_count is not None:
+        required = int(expected_count)
+        return (
+            required > 0
+            and candle_count >= required
+            and bool(coverage.get("continuous", True))
+            and bool(coverage.get("boundary_complete", True))
+            and coverage.get("quality", "complete") == "complete"
+        )
+    return candle_count >= MIN_LEGACY_LOADED_DAY_CANDLES
+
+
+def _day_expected(coverage: dict[str, Any] | None) -> bool:
+    if not coverage:
+        return True
+    if coverage.get("expected") is False:
+        return False
+    return coverage.get("quality") not in {"market_closed", "not_expected"}
 
 
 def _weekdays_between(start: date, end: date) -> list[date]:

@@ -388,6 +388,17 @@ def force_close_position(
 ) -> BacktestTrade:
     adjustment = instrument_rules.pips_to_price(config.slippage_pips)
     exit_price = candle.c - adjustment if position.side == "long" else candle.c + adjustment
+    if position.partial_realized is not None:
+        return _runner_close(
+            position,
+            candle=candle,
+            level=candle.c,
+            reason=reason,
+            units=_remaining(position),
+            banked=position.partial_realized,
+            config=config,
+            instrument_rules=instrument_rules,
+        )
     return _closed_trade(
         position,
         exit_price=exit_price,

@@ -26,7 +26,10 @@ def test_paper_engine_defaults_are_configured_and_jsonable() -> None:
     assert config.commission_per_unit == Decimal("0")
     assert config.ambiguous_fill_policy == FillPolicy.PESSIMISTIC
     assert config.live_forward_drawdown_floor == Decimal("1")
-    assert config.leaderboard_min_trades == 0
+    assert config.leaderboard_min_trades == 20
+    assert config.practice_promotion_min_trades == 40
+    assert config.practice_promotion_min_calendar_days == 60
+    assert config.practice_promotion_require_positive_pnl is True
     assert config.max_lab_rows == 200
     assert config.to_jsonable() == {
         "initial_nav": "10000",
@@ -36,7 +39,10 @@ def test_paper_engine_defaults_are_configured_and_jsonable() -> None:
         "ambiguous_fill_policy": "pessimistic",
         "force_ny_close": True,
         "live_forward_drawdown_floor": "1",
-        "leaderboard_min_trades": 0,
+        "leaderboard_min_trades": 20,
+        "practice_promotion_min_trades": 40,
+        "practice_promotion_min_calendar_days": 60,
+        "practice_promotion_require_positive_pnl": True,
         "max_lab_rows": 200,
     }
 
@@ -54,6 +60,10 @@ def test_paper_engine_config_rejects_invalid_runtime_assumptions() -> None:
         PaperEngineConfig(live_forward_drawdown_floor=Decimal("0"))
     with pytest.raises(ValueError, match="leaderboard_min_trades"):
         PaperEngineConfig(leaderboard_min_trades=-1)
+    with pytest.raises(ValueError, match="practice_promotion_min_trades"):
+        PaperEngineConfig(practice_promotion_min_trades=-1)
+    with pytest.raises(ValueError, match="practice_promotion_min_calendar_days"):
+        PaperEngineConfig(practice_promotion_min_calendar_days=-1)
     with pytest.raises(ValueError, match="max_lab_rows"):
         PaperEngineConfig(max_lab_rows=0)
 

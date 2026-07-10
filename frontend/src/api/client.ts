@@ -25,6 +25,7 @@ import type {
   TradesResponse,
   VariantDetail,
 } from "./types";
+import type { H117PortfolioStatus } from "./portfolioTypes";
 import type { JobStatus } from "./jobs";
 import type { OptimizationPreflightResponse } from "./optimizerTypes";
 import { expireAuthSession, getAccessToken, refreshAccessToken } from "../auth/cognito";
@@ -124,6 +125,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function fetchStatus(): Promise<StatusSnapshot> {
   return apiGet<StatusSnapshot>("/api/status");
+}
+
+export function fetchH117PortfolioStatus(): Promise<H117PortfolioStatus> {
+  return apiGet<H117PortfolioStatus>("/api/portfolio/h117/status");
 }
 
 export function fetchLevels(params: {

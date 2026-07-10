@@ -78,7 +78,9 @@ async def _assert_variant_repository_round_trip(postgres_url: str) -> None:
             entry_price=Decimal("1.1010"),
             entry_ts=datetime(2026, 1, 15, 14, 36, tzinfo=UTC),
             exit_price=Decimal("1.1070"),
-            exit_ts=datetime(2026, 1, 15, 14, 42, tzinfo=UTC),
+            # Historical event timestamps must not count as elapsed forward
+            # evidence; promotion uses the server-recorded insertion time.
+            exit_ts=datetime(2026, 3, 20, 14, 42, tzinfo=UTC),
             pnl=Decimal("60"),
             r_multiple=Decimal("2"),
             exit_reason="take_profit",
@@ -114,9 +116,18 @@ async def _assert_variant_repository_round_trip(postgres_url: str) -> None:
         assert stats.trade_count == 1
         assert stats.live_forward_score == Decimal("60.00000000")
         created_row = next(row for row in rows if row.variant.id == variant_id)
-        assert rows[0].out_of_sample_score == Decimal("1.50000000")
+        assert rows[0].variant.id == variant_id
         assert created_row.out_of_sample_score == Decimal("0.90000000")
         assert created_row.stats.live_forward_score == Decimal("60.00000000")
+
+        with pytest.raises(ValueError, match="elapsed forward evidence"):
+            await promote_paper_variant(
+                engine,
+                variant_id=variant_id,
+                min_trades=1,
+                min_calendar_days=1,
+                require_positive_pnl=True,
+            )
 
         assert await retire_paper_variant(engine, variant_id=variant_id) is True
         async with engine.connect() as connection:
@@ -127,7 +138,24 @@ async def _assert_variant_repository_round_trip(postgres_url: str) -> None:
         assert trades_after_retire == stored_trades
 
         promoted_id = active_after_retire[0].id
-        assert await promote_paper_variant(engine, variant_id=promoted_id) is True
+        with pytest.raises(ValueError, match="sufficient forward trades"):
+            await promote_paper_variant(
+                engine,
+                variant_id=promoted_id,
+                min_trades=1,
+                min_calendar_days=0,
+                require_positive_pnl=False,
+            )
+        assert (
+            await promote_paper_variant(
+                engine,
+                variant_id=promoted_id,
+                min_trades=0,
+                min_calendar_days=0,
+                require_positive_pnl=False,
+            )
+            is True
+        )
         async with engine.connect() as connection:
             promoted = await get_promoted_variant(connection)
             active_after_promote = await list_active_paper_variants(connection)
@@ -142,7 +170,16 @@ async def _assert_variant_repository_round_trip(postgres_url: str) -> None:
             trial_id=source_trial_id,
             label="replacement-paper",
         )
-        assert await promote_paper_variant(engine, variant_id=replacement_id) is True
+        assert (
+            await promote_paper_variant(
+                engine,
+                variant_id=replacement_id,
+                min_trades=0,
+                min_calendar_days=0,
+                require_positive_pnl=False,
+            )
+            is True
+        )
         async with engine.connect() as connection:
             replacement = await get_promoted_variant(connection)
             active_after_replacement = await list_active_paper_variants(connection)
@@ -151,18 +188,30 @@ async def _assert_variant_repository_round_trip(postgres_url: str) -> None:
         assert any(item.id == promoted_id for item in active_after_replacement)
 
         with pytest.raises(ValueError, match="retired"):
-            await promote_paper_variant(engine, variant_id=variant_id)
+            await promote_paper_variant(
+                engine,
+                variant_id=variant_id,
+                min_trades=0,
+                min_calendar_days=0,
+                require_positive_pnl=False,
+            )
         with pytest.raises(ValueError, match="trading is enabled"):
             await promote_paper_variant(
                 engine,
                 variant_id=promoted_id,
                 trading_enabled=True,
+                min_trades=0,
+                min_calendar_days=0,
+                require_positive_pnl=False,
             )
         with pytest.raises(ValueError, match="open broker trades"):
             await promote_paper_variant(
                 engine,
                 variant_id=promoted_id,
                 open_broker_trade_count=1,
+                min_trades=0,
+                min_calendar_days=0,
+                require_positive_pnl=False,
             )
     finally:
         await engine.dispose()

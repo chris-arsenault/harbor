@@ -1,6 +1,8 @@
 # Harbor
 
-Harbor is a self-hosted OANDA practice-trading research system for a closed-candle session sweep and FVG reversal strategy.
+Harbor is a self-hosted OANDA practice-trading research system for closed-candle strategy and
+multi-currency portfolio experiments. It keeps historical confirmation, shadow paper execution,
+and guarded broker-practice promotion on explicit evidence boundaries.
 
 ## Quickstart
 
@@ -24,6 +26,7 @@ The scaffold includes a Python FastAPI backend, Vite React frontend, Ahara platf
 | Architecture decisions | [docs/adr/README.md](docs/adr/README.md) |
 | Backlog | [docs/backlog.md](docs/backlog.md) |
 | Changelog | [CHANGELOG.md](CHANGELOG.md) |
+| H117 runbook | [docs/H117-runbook.md](docs/H117-runbook.md) |
 | Agent guide | [AGENTS.md](AGENTS.md) |
 
 ## License

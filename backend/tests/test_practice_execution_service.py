@@ -93,6 +93,17 @@ async def test_practice_execution_rejects_incomplete_candles() -> None:
 
 
 @pytest.mark.asyncio
+async def test_practice_execution_ignores_candles_for_other_instruments() -> None:
+    repository = FakeVariantRepository(params={"instrument": "GBP_USD"})
+    service = _service(repository=repository, strategy_evaluator=entry_evaluator)
+
+    result = await service.process_closed_candle(_candle(instrument="EUR_USD"))
+
+    assert result.orders_placed == 0
+    assert result.skipped_reason == "instrument_mismatch"
+
+
+@pytest.mark.asyncio
 async def test_practice_execution_delegates_flatten_decisions_to_control_service() -> None:
     controls = FakeControlService()
     service = _service(strategy_evaluator=flatten_evaluator, controls=controls)
@@ -160,15 +171,16 @@ def flatten_evaluator(**_kwargs) -> StrategyResult:
 
 
 class FakeVariantRepository:
-    def __init__(self) -> None:
+    def __init__(self, *, params=None) -> None:
         self.requested_promoted_variant = False
+        self.params = dict(params or {"fvg_window": 9})
 
     async def get_promoted_variant(self, _connection: object):
         self.requested_promoted_variant = True
         return {
             "id": 10,
             "label": "promoted",
-            "params": {"fvg_window": 9},
+            "params": self.params,
             "status": "promoted",
         }
 
@@ -340,9 +352,9 @@ def _service(
     )
 
 
-def _candle(*, complete: bool = True) -> ClosedCandle:
+def _candle(*, complete: bool = True, instrument: str = "EUR_USD") -> ClosedCandle:
     return ClosedCandle(
-        instrument="EUR_USD",
+        instrument=instrument,
         ts=datetime(2026, 1, 15, 14, 30, tzinfo=UTC),
         o=Decimal("1.09000"),
         h=Decimal("1.09100"),

@@ -16,7 +16,7 @@ from harbor_bot.feed.historical import ingest_historical_candles
 from harbor_bot.instruments import RESEARCH_INSTRUMENTS, RISK_PROXY_INSTRUMENTS
 from harbor_bot.oanda.client import OandaApiError, OandaClient
 from harbor_bot.persistence.market_repository import (
-    get_bid_ask_candle_count,
+    get_bid_ask_ohlc_candle_count,
     get_candle_coverage,
 )
 from harbor_bot.settings import Settings
@@ -78,13 +78,16 @@ def gap_plan(
 
 def _bid_ask_complete(coverage: dict) -> bool:
     count = int(coverage["candle_count"])
-    return count > 0 and int(coverage.get("bid_ask_count", 0)) >= count
+    quality_count = int(coverage.get("bid_ask_ohlc_count", coverage.get("bid_ask_count", 0)))
+    return count > 0 and quality_count >= count
 
 
 def repair_plan(coverage: dict, *, target_start: datetime, now: datetime) -> list[FetchRange]:
-    """Re-fetch the whole covered range so midpoint-only candles are overwritten
-    with bid/ask (the import upserts on instrument+timestamp). A data-quality gap
-    is invisible to date-based gap detection, so a forced re-fetch is required."""
+    """Re-fetch the whole range until complete bid/ask OHLC is persisted.
+
+    Missing price components are invisible to date-based gap detection, so the
+    repair path must force an upsert over the covered interval.
+    """
     start = coverage["from"] if coverage.get("from") is not None else target_start
     return [FetchRange(start, _minutes(start, now), include_first=True)]
 
@@ -169,7 +172,7 @@ async def sync_universe(
     async def coverage_provider(instrument: str) -> dict:
         async with engine.connect() as connection:
             coverage = dict(await get_candle_coverage(connection, instrument=instrument))
-            coverage["bid_ask_count"] = await get_bid_ask_candle_count(
+            coverage["bid_ask_ohlc_count"] = await get_bid_ask_ohlc_candle_count(
                 connection, instrument=instrument
             )
             return coverage

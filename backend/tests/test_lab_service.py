@@ -10,7 +10,7 @@ def test_lab_service_aggregates_study_progress_candidates_variants_and_equity() 
     service = LabService(
         engine=FakeEngine(),
         repository=FakeLabRepository(),
-        paper_config=PaperEngineConfig(),
+        paper_config=PaperEngineConfig(leaderboard_min_trades=0),
     )
 
     snapshot = run(service.get_lab_snapshot(study_id=1))
@@ -19,8 +19,8 @@ def test_lab_service_aggregates_study_progress_candidates_variants_and_equity() 
     assert snapshot.study.trial_count == 2
     assert [candidate.trial_no for candidate in snapshot.candidates] == [0, 1]
     assert snapshot.candidates[0].in_sample_score == Decimal("1.25000000")
-    assert [row.variant.id for row in snapshot.variants.leaderboard] == [10, 11]
-    assert snapshot.variants.leaderboard[0].out_of_sample_score == Decimal("1.50000000")
+    assert [row.variant.id for row in snapshot.variants.leaderboard] == [11, 10]
+    assert snapshot.variants.leaderboard[0].stats.live_forward_score == Decimal("60.00000000")
     assert snapshot.variants.equity_curves[1].points[-1].nav == Decimal("10060.00000000")
     assert snapshot.data_separation["optimizer_uses_variant_trades"] is False
     assert snapshot.to_jsonable()["variants"]["leaderboard"][0]["rank"] == 1
@@ -72,7 +72,7 @@ def test_lab_service_promotes_one_variant_for_practice_execution() -> None:
         "variant_id": 10,
         "status": "promoted",
     }
-    assert repository.promoted == [(10, False, 0)]
+    assert repository.promoted == [(10, False, 0, 40, 60, True)]
 
 
 def run(awaitable: Any) -> Any:
@@ -98,7 +98,7 @@ class FakeLabRepository:
     def __init__(self) -> None:
         self.created: list[tuple[int, str | None]] = []
         self.retired: list[int] = []
-        self.promoted: list[tuple[int, bool, int]] = []
+        self.promoted: list[tuple[int, bool, int, int, int, bool]] = []
         self.trades = {
             10: (
                 _trade(
@@ -203,8 +203,20 @@ class FakeLabRepository:
         variant_id: int,
         trading_enabled: bool = False,
         open_broker_trade_count: int = 0,
+        min_trades: int,
+        min_calendar_days: int,
+        require_positive_pnl: bool,
     ) -> bool:
-        self.promoted.append((variant_id, trading_enabled, open_broker_trade_count))
+        self.promoted.append(
+            (
+                variant_id,
+                trading_enabled,
+                open_broker_trade_count,
+                min_trades,
+                min_calendar_days,
+                require_positive_pnl,
+            )
+        )
         return True
 
 

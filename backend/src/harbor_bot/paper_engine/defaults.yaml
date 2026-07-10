@@ -5,5 +5,8 @@ commission_per_unit: "0"
 ambiguous_fill_policy: pessimistic
 force_ny_close: true
 live_forward_drawdown_floor: "1"
-leaderboard_min_trades: 0
+leaderboard_min_trades: 20
+practice_promotion_min_trades: 40
+practice_promotion_min_calendar_days: 60
+practice_promotion_require_positive_pnl: true
 max_lab_rows: 200
