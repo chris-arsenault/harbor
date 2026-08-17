@@ -8,3 +8,9 @@ truenas: true
 images:
   - backend
   - frontend
+# The backend reads its database credentials and OANDA token at start, so it
+# needs an identity to read them with (ahara-trust ADR-0002). The frontend
+# holds only public identifiers and needs none.
+truenas_roles_anywhere:
+  backend:
+    env_prefix: AWS_RA_BACKEND
