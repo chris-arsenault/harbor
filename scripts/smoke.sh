@@ -38,7 +38,7 @@ check_static_config() {
   grep -q 'proxy_read_timeout 10m' "${ROOT_DIR}/frontend/nginx.conf"
   grep -q 'location = /version' "${ROOT_DIR}/frontend/nginx.conf"
   grep -q '/config.js' "${ROOT_DIR}/frontend/index.html"
-  grep -q '192.168.66.3:30091' "${ROOT_DIR}/compose.yaml"
+  grep -q 'node_port *= *30091' "${ROOT_DIR}/infrastructure/k3s/workload.tf"
 }
 
 check_http_smoke() {
